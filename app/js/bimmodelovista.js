@@ -53,6 +53,18 @@
   function NAV() { return dep("BimNavegador", "./bimnavegador.js"); }
   function MOT() { return dep("BimVistasMotor", "./bimvistasmotor.js"); }
   function V3() { return dep("BimVG3D", "./bimvg3d.js"); }
+  function BVis() { return dep("BimVisual", "./bimvisual.js"); }
+  /* a escolha do MODELO DE VISTA PRONTO do projeto; null = nenhuma (o desenho de sempre): { id, geral, hidraulica, eletrica, cotas: "sim" | "nao" }
+     id = o último escolhido: manda no 3D e na vista de Coordenação. Cada DISCIPLINA guarda o seu (hidraulica, eletrica), e `geral` o de arquitetura: escolher o da elétrica não pode
+     tirar o do hidro nem deixar a planta de arquitetura cinza. ⚠ Só `geral` diferente de `id` é gravado: projeto que só tem o modelo geral fica { id }, como antes */
+  function normVisual(q) {
+    q = obj(q); var B = BVis(), o = {}, d; if (!B) return null;
+    if (B.existe(q.id)) o.id = q.id; d = o.id ? B.disciplina(o.id) : "";
+    ["hidraulica", "eletrica"].forEach(function (k) { if (B.existe(q[k]) && B.disciplina(q[k]) === k) o[k] = q[k]; });
+    if (d) o[d] = o.id; if ((d || !o.id) && B.existe(q.geral) && !B.disciplina(q.geral)) { if (d) o.geral = q.geral; else o.id = q.geral; }
+    if (!Object.keys(o).length) return null;
+    if (q.cotas === "sim" || q.cotas === "nao") o.cotas = q.cotas; return o;
+  }
   function VD() { return dep("BimVistasDisc", "./bimvistasdisc.js"); }   /* PLANTAS POR DISCIPLINA (02/12/2026) */
   function EV() { return dep("BimEstiloVista", "./bimestilovista.js"); }   /* ESTILO DA VISTA (20/12/2026) */
   function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
@@ -171,8 +183,15 @@
 
     /* ============================================================ DADOS */
     usarDados: function (estilos, penas) {
-      DADOS.estilos = estilos || null; DADOS.penas = penas || null; this._idx = null;
+      DADOS.crus = estilos || null; DADOS.penas = penas || null; this._idx = null;
+      /* PADRÃO GRÁFICO (js/bimgrafico.js): a cor por importância, ou tudo preto quando este aparelho voltou ao desenho de antes */
+      DADOS.estilos = global.BimGrafico ? global.BimGrafico.estilos(DADOS.crus) : DADOS.crus;
       return !!(estilos && penas);
+    },
+    /* troca o padrão gráfico ("hierarquia" | "preto") e redesenha as vistas abertas */
+    padraoGrafico: function (m) {
+      var G = global.BimGrafico; if (!G) return "preto"; if (!m || m === G.modo()) return G.modo();
+      G.modo(m); this.usarDados(DADOS.crus, DADOS.penas); this._redesenharAbertas(true); return m;
     },
     dados: function () { return { estilos: DADOS.estilos || RESERVA_ESTILOS, penas: DADOS.penas || RESERVA_PENAS, prontos: !!(DADOS.estilos && DADOS.penas) }; },
     /* Node: require; navegador: fetch dos dois JSON (uma vez); depois redesenha as vistas abertas */
@@ -245,6 +264,7 @@
       if (/^[a-z][a-z-]{1,23}$/.test(txt(v.estilo))) o.estilo = txt(v.estilo);   /* ESTILO DA VISTA (js/bimestilovista.js) */
       if (v.linha) { var l = obj(v.linha); o.linha = { ax: num(l.ax, 0), az: num(l.az, 0), bx: num(l.bx, 1), bz: num(l.bz, 0), inv: !!l.inv, prof: Math.max(0, num(l.prof, 0)) }; }
       if (v.marca) o.marca = txt(v.marca).slice(0, 8);
+      if (v.visual === "nenhum" || (v.visual && BVis() && BVis().existe(v.visual))) o.visual = txt(v.visual);   /* MODELO DE VISTA PRONTO só desta vista (js/bimvisual.js); sem o campo, vale o do projeto */
       if (v.interior) o.interior = true;
       if (v.alvParede) o.alvParede = txt(v.alvParede).slice(0, 80);   /* a elevação de montagem de UMA parede estrutural (js/bim2dui.js elevacaoParede) */
       /* DETALHE por retângulo (js/detalhecorte.js): é um corte com marca própria. detFrente = quanto da tubulação à frente do plano
@@ -337,6 +357,11 @@
       if (!trav.disciplina && o.discExp !== true && global.BimFoco && global.BimDisciplinas && global.BimDisciplinas.atual) {
         try { o.disciplina = global.BimFoco.paraVista(global.BimFoco.daFita(global.BimDisciplinas.atual())); } catch (eDf) { /* fica a gravada */ }
       }
+      /* MODELO DE VISTA PRONTO (js/bimvisual.js): na vista de Coordenação que ninguém escolheu (só segue a fita), o modelo é desenho de arquitetura, sem tubo nem eletroduto por cima
+         — ou da disciplina dele, no modelo de hidrossanitário ou de elétrica. A vista de cada disciplina, e a fita numa disciplina, continuam mostrando a instalação dela */
+      if (!trav.disciplina && o.discExp !== true && o.disciplina === "coordenacao" && !o.detalhe) {
+        var vz = (v && v.visual) || obj(obj(estado && estado.visual).obra).id; if (vz && vz !== "nenhum" && BVis() && BVis().existe(vz)) { o.disciplina = BVis().disciplina(vz) || "arquitetura"; o.discExp = true; }
+      }
       /* DEPENDENTE (C1): a vista "Dependente de X" segue a mãe em tudo o que é gráfico — V/G, escala, detalhe, faixa, fase, anotações e o RECORTE.
          Só o nome, o tipo e a identidade ficam dela. A mãe vale já resolvida (com o modelo de vista dela); dependente de dependente não existe. */
       if (v && v.depId && !_prof) {
@@ -417,6 +442,10 @@
       if (f.meioTom != null) s.meioTom = !!f.meioTom;
       if (f.penaProj) s.proj = f.penaProj; if (f.penaCorte) s.corte = f.penaCorte;
       if (f.cor) s.cor = f.cor; if (f.padrao) s.padrao = f.padrao;
+      if (ov.cor || f.cor) s.corMao = 1;   /* cor posta à mão nesta vista: o modelo de vista pronto (js/bimvisual.js vestirP6) não a troca */
+      /* CORTADO EM PRETO: só enquanto a cor é a do padrão. ⚠ `corBase` acompanha: quem troca `cor` depois daqui (sistema da tubulação, revelar ocultos, cores por
+         categoria) deixa as duas diferentes, e o desenho ignora o corCorte sozinho (js/desenho2d.js p6CorCorte) */
+      if (c.corCorte && s.cor === c.cor) { if (global.BimGrafico) s.cor = global.BimGrafico.corDaVista(catId, ef && ef.tipo, s.cor); s.corCorte = c.corCorte; s.corBase = s.cor; }
       return s;
     },
     /* DISCIPLINA DA VISTA: (tipo IFC, uid) → true se a peça é de OUTRA disciplina que a da vista (meio-tom e sem clique). null = a vista não filtra
@@ -450,7 +479,7 @@
     semRealce: function (fn) { this._semRealce = (this._semRealce || 0) + 1; try { return fn(); } finally { this._semRealce--; } },
     _fundoDeDisciplina: function (ef, regra) {
       var rl = ef && ef.id ? this.realceNaTela(ef.id) : null;
-      var F = global.BimFoco, vd = rl || (ef && ef.disciplina), fn = F && F[regra || "fundoNaVista"];
+      var F = global.BimFoco, vd = rl || (ef && ef.disciplina), fn = typeof regra === "function" ? regra : F && F[regra || "fundoNaVista"];
       if (rl && regra === "ocultaNaVista") return null;   /* no destaque ninguém some: só vai para o meio-tom */
       if (ef && ef.detalhe && !rl && (regra || "fundoNaVista") === "fundoNaVista") return null;   /* DETALHE: parede, piso e louça fazem parte do desenho, sem meio-tom */
       if (!F || !fn || !vd || F.daVista(vd) === "coordenacao") return null;
@@ -466,7 +495,16 @@
     },
     /* DISCIPLINA QUE SOME (29/11/2026, js/bimfoco.js OCULTA_EM): (tipo IFC, uid) → true se a peça SAI do desenho desta vista (vista Hidráulica: a elétrica).
        null = a vista não esconde nada. */
-    _ocultaDeDisciplina: function (ef) { return this._fundoDeDisciplina(ef, "ocultaNaVista"); },
+    _ocultaDeDisciplina: function (ef) {
+      /* PADRÃO GRÁFICO: na vista de ARQUITETURA a tubulação e a elétrica não se desenham (js/bimgrafico.js foraDaArquitetura) */
+      return this._fundoDeDisciplina(ef, this._foraDaArq(ef, ef && ef.id ? this.realceNaTela(ef.id) : null) || "ocultaNaVista");
+    },
+    /* PADRÃO GRÁFICO × DESTACAR: a planta de arquitetura não desenha tubo nem eletroduto, mas quem pede na caixa "Destacar" (Coordenação) uma instalação, ou "Nenhuma",
+       quer vê-los ali. Só o destaque de Arquitetura e o de Estrutura deixam a planta como ela é. `rl` = o destaque na tela; a folha nunca tem (semRealce) */
+    _foraDaArq: function (ef, rl) {
+      var G = global.BimGrafico, F = global.BimFoco;
+      return !G || !F || !G.foraDaArquitetura || (rl && rl !== "arquitetura" && rl !== "estrutural") ? null : G.foraDaArquitetura(ef, F);
+    },
     /* o que SAI do desenho (V/G): função sobre o userData da malha (tipo, mid, expressID) */
     ocultador: function (ef, estilos, filtroDe) {
       var self = this, vg = obj(ef && ef.vg), fl = obj(ef && ef.filtros), cache = {};
@@ -513,6 +551,8 @@
          e da chave de instalação — e as ~200 mil arestas de uma planta Alto são de umas mil peças. Cada aresta refazia filtro, disciplina
          e material da mesma peça; agora a 1ª aresta da peça calcula e as outras leem o resultado (a mesma chave, o mesmo estilo). */
       var memo = {};
+      /* PADRÃO GRÁFICO: na vista de arquitetura o pilar, a viga e a louça são do desenho (preto e cinza próprios), não fundo de outra disciplina */
+      var rlC = ef && ef.id ? this.realceNaTela(ef.id) : null, arqV = rlC !== "estrutural" && !!this._foraDaArq(ef, rlC); if (arqV) discDe = null;
       function chave(ud) {
         var ins0 = ud && ud.inst && ud.inst.k ? ud.inst : null;
         var mk = ud ? txt(ud.t) + "\u0001" + (ud.u == null ? "" : ud.u) + "\u0001" + (ins0 ? (ins0.fundo ? "f:" : "i:") + ins0.k : "") : "\u0002";
@@ -523,7 +563,8 @@
         ud = ud || {};
         var t = txt(ud.t), cat = cache[t] || (cache[t] = self.categoriaDe(t, estilos)), f = filtroDe && ud.u ? filtroDe(ud.u) : null;
         /* DISCIPLINA DA VISTA (16/11/2026): a peça de OUTRA disciplina sai em meio-tom (hidro sobre arquitetura em cinza, e vice-versa) */
-        var fd = discDe ? discDe(t, ud.u) : false;
+        /* ⚠ o eletroduto lançado aqui é gravado com o tipo de tubo: no DESTAQUE quem diz a disciplina dele é o sistema, senão destacar a Elétrica clareava o próprio eletroduto */
+        var td = rlC && ud.inst && /(^|:)eletrica(:|$)/.test(txt(ud.inst.k)) ? "IFCCABLECARRIERSEGMENT" : t, fd = discDe ? discDe(td, ud.u) : false;
         /* DISCIPLINA QUE SOME (29/11/2026): na vista Hidráulica o eletroduto, a tomada e o quadro SAEM do desenho (chave própria, invisível) */
         var dOc = discOc ? discOc(t, ud.u) : false; if (dOc) fd = false;
         /* a categoria que JÁ sai em meio-tom (V/G, filtro, modelo estrutural) não ganha chave nova: o desenho é o mesmo de antes */
@@ -546,7 +587,7 @@
           if (mt && mt.preench) { est[k].preench = mt.preench; if (mt.cor) est[k].corPreench = mt.cor; }
           if (ins) {
             if (ins.pena) est[k].proj = est[k].corte = ins.pena; if (ins.cor) est[k].cor = ins.cor; if (ins.padrao) est[k].padrao = ins.padrao;
-            if (ins.meioTom && !(ef && ef.detalhe)) est[k].meioTom = true;
+            if (ins.meioTom && !arqV && !(ef && ef.detalhe)) est[k].meioTom = true;
             if (ins.oculto) est[k].oculto = true;   /* PARIDADE: alvo de clique sem tinta (o Alto desenha pela vista da cena) */
             if (ins.preench) { est[k].preench = ins.preench; if (ins.corPreench) est[k].corPreench = ins.corPreench; }
           }
@@ -579,7 +620,10 @@
           A7.padroesLinha(st.estado).forEach(function (p) { if (p && p.id && !pad[p.id]) pad[p.id] = { nome: p.nome, mm: arr(p.mm).slice() }; });
         }
       } catch (eP) { /* sem os do projeto: só os da RA */ }
-      return { escala: ef.escala, nivelDetalhe: ef.nivelDetalhe, penas: d.penas, padroes: pad, preenchimentos: d.estilos.preenchimentos, estilos: estilosChave || {} };
+      /* NORMA NOVA DA FOLHA: na obra cujas folhas estão nela, as penas saem na série da NBR 16861:2020. Aqui, e não na folha, porque a tela, o PDF e o DXF
+         leem a espessura deste pacote */
+      var FNm = global.FolhaNorma, UFn = global.BimFolhaUI, penas = FNm && UFn && UFn.normaDaObra && UFn.normaDaObra() ? FNm.penasNaNorma(d.penas) : d.penas;
+      return { escala: ef.escala, nivelDetalhe: ef.nivelDetalhe, penas: penas, padroes: pad, preenchimentos: d.estilos.preenchimentos, estilos: estilosChave || {} };
     },
     /* FASE POR VISTA (C6): a fase e o filtro de fase GUARDADOS NA VISTA (js/bimfases.js). null = a vista segue o aparelho (como era) */
     _faseDe: function (ef) {
@@ -975,6 +1019,7 @@
       var o = { v: PENAS_V, vistas: {}, modelos: {}, estilosObj: {}, vg3d: {}, seq: obj(e.seq) }, self = this;
       /* V/G DA VISTA 3D (js/bimvg3d.js): só a da {3D} principal ("3d") fica gravada — o id de uma aba 3D ("v1") não é estável entre sessões */
       try { var v3 = V3(), e3 = v3 ? v3.normEntrada(obj(e.vg3d)["3d"]) : null; if (e3) o.vg3d["3d"] = e3; } catch (eV3) { /* sem o motor: nada a guardar */ }
+      var vis = normVisual(obj(e.visual).obra); if (vis) o.visual = { obra: vis };   /* MODELO DE VISTA PRONTO do projeto (js/bimvisual.js) */
       Object.keys(obj(e.estilosObj)).forEach(function (k) { var q = self.normEstiloObj(e.estilosObj[k]); if (q && /^[A-Za-z0-9_]+(\/[^\/]{1,60})?$/.test(k)) o.estilosObj[k] = q; });
       Object.keys(obj(e.vistas)).forEach(function (k) { o.vistas[k] = self.normVista(assign({}, e.vistas[k], { id: k })); });
       Object.keys(obj(e.modelos)).forEach(function (k) { if (!MODELOS_RA[k]) o.modelos[k] = self.normModelo(assign({}, e.modelos[k], { id: k })); });
@@ -1056,6 +1101,62 @@
       if (obj(ef.anot).niveis === false) e.niveis = false;
       return e;
     },
+    /* ============================================================ MODELO DE VISTA PRONTO (29/12/2026, js/bimvisual.js)
+       Uma escolha para o PROJETO vale na planta, no corte, na fachada, no 3D e na folha; uma vista pode ter a dela (v.visual) ou nenhuma ("nenhum"). A dependente segue a mãe.
+       Diz só a CARA do desenho: escala, disciplina, V/G e o que aparece continuam sendo os da vista. */
+    /* o que vale na vista: { id, cotas: true | false | undefined } ou null. Sem id = o do projeto (o 3D) */
+    visualDe: function (id, soProjeto) {
+      var e = this.estado(), ob = obj(obj(e.visual).obra), v = id != null ? e.vistas[id] : null, q, d;
+      if (v && v.depId && e.vistas[v.depId]) v = e.vistas[v.depId];
+      q = v && !soProjeto && v.visual; if (q) return this._visualOk(q, ob);   /* soProjeto: o que ela teria sem a escolha própria */
+      d = v ? this._discEscolhida(v, e) : "";   /* "" = Coordenação, ou a vista que segue a fita: vale o último escolhido, como no 3D. ⚠ Não pergunta à fita: o PDF não pode mudar porque a fita mudou */
+      return d && d !== "coordenacao" ? this.visualDaDisciplina(d) : this._visualOk(ob.id, ob);
+    },
+    _visualOk: function (q, ob) { var B = BVis(); return q && q !== "nenhum" && B && B.existe(q) ? { id: q, cotas: ob.cotas === "sim" ? true : ob.cotas === "nao" ? false : undefined } : null; },
+    /* o modelo de uma disciplina no projeto: o dela, senão o geral. O de instalação nunca serve a outra disciplina */
+    visualDaDisciplina: function (d) {
+      var ob = obj(obj(this.estado().visual).obra), B = BVis(), geral = B && ob.id && !B.disciplina(ob.id) ? ob.id : ob.geral;
+      return this._visualOk(ob[d === "hidraulica" || d === "eletrica" ? d : ""] || geral, ob);
+    },
+    /* a disciplina que alguém ESCOLHEU para a vista (nas Propriedades ou pelo modelo de vista ligado); "" = ninguém */
+    _discEscolhida: function (v, e) { var m = v.modeloId ? this.modelo(e, v.modeloId) : null; if (m && obj(m.campos).disciplina && obj(m.valores).disciplina) return m.valores.disciplina; return v.discExp === true ? txt(v.disciplina) : ""; },
+    /* Bim2D.estilo: por último, em cima do que a vista já resolveu. ⚠ Devolve CÓPIA e só põe três campos: quem os troca por cor, cota e parede é o js/desenho2d.js normEstilo, e a gravação os tira */
+    vestirVisual: function (id, est) {
+      var q = this.visualDe(id), v = this.estado().vistas[id], tp = v ? v.tipo : /^d2[ce]-/.test(txt(id)) ? "corte" : "planta";
+      /* o DETALHE (js/detalhecorte.js) fica no padrão dele: é a prancha de execução do hidro, com cor de sistema e camada de parede próprias; a vista de desenho é o que a pessoa riscou */
+      if (!q || tp === "desenho" || (v && v.detalhe)) return est;
+      var o = assign({}, est); delete o.visualTudo; o.visual = q.id; o.visualTipo = tp === "elevacao" || /^d2e-/.test(txt(id)) ? "elevacao" : tp === "corte" ? "corte" : "planta"; if (q.cotas !== undefined) o.visualCotas = q.cotas; if (this.realceNaTela(id)) o.visualTudo = true;   /* ⚠ apagado acima antes: o estilo guardado com o destaque ligado não pode levar isso à folha */
+      return o;
+    },
+    /* escolher: idVista null = o projeto inteiro (e as vistas que tinham um modelo só delas voltam a seguir o projeto); modelo "" = nenhum.
+       disc = "hidraulica" | "eletrica" | "geral" com modelo "": tira só o modelo daquela parte (a instalação volta a usar o da arquitetura) */
+    escolherVisual: function (modelo, idVista, disc) {
+      var B = BVis(), e = this.estado(), self = this, nomeM = B ? B.nome(modelo) : ""; if (!B || (modelo && !B.existe(modelo))) return false;
+      if (idVista) {
+        var P = P2(), v = this.vistaObj(idVista, P && P.def ? P.def(idVista) : null); if (!v) return false;
+        if (v.depId && e.vistas[v.depId]) { idVista = v.depId; v = e.vistas[idVista]; }
+        this.mutar("Modelo de vista: " + nomeM, [{ a: "vistas", k: idVista }], function () { var ob = obj(obj(e.visual).obra); if (modelo && modelo !== ob.id) v.visual = modelo; else if (!modelo && ob.id) v.visual = "nenhum"; else delete v.visual; });
+      } else {
+        var dN = modelo ? B.disciplina(modelo) : disc && disc !== "geral" ? disc : "", com = Object.keys(e.vistas).filter(function (k) { var de; if (!e.vistas[k].visual) return false; if (!dN) return true; de = self._discEscolhida(e.vistas[k], e); return !de || de === "coordenacao" || de === dN; }).slice(0, 190);   /* o modelo da elétrica não mexe na vista de arquitetura que tem o dela */
+        this.mutar("Modelo de vista: " + nomeM, [{ a: "visual", k: "obra" }].concat(com.map(function (k) { return { a: "vistas", k: k }; })), function () {
+          if (!e.visual) e.visual = {};
+          var ant = obj(e.visual.obra), geral = ant.id && !B.disciplina(ant.id) ? ant.id : ant.geral, q = modelo || disc ? { id: modelo, geral: geral, hidraulica: ant.hidraulica, eletrica: ant.eletrica, cotas: ant.cotas } : {}, n;
+          if (!modelo && disc) { delete q[disc]; q.id = ant.id && (B.disciplina(ant.id) || "geral") !== disc ? ant.id : q.geral || ""; }
+          n = normVisual(q); if (n) e.visual.obra = n; else delete e.visual.obra;
+          com.forEach(function (k) { delete e.vistas[k].visual; });
+        });
+      }
+      if (modelo) try { if (global.BimFocoUI && global.BimFocoUI.modeloEscolhido) global.BimFocoUI.modeloEscolhido(); } catch (eRl) { /* sem a caixa "Destacar" */ }
+      var dM = modelo ? B.disciplina(modelo) : disc && disc !== "geral" ? disc : "";
+      this._visualMudou(); status("Modelo de vista: " + nomeM + (idVista ? " (só nesta vista)" : dM ? " no 3D, na coordenação, nas vistas e nas folhas de " + (dM === "eletrica" ? "elétrica" : "hidrossanitário") : " no projeto inteiro") + ". Folha já gerada em imagem muda quando for gerada de novo. Ctrl+Z desfaz."); return true;
+    },
+    /* mostrar ou esconder cotas e níveis no modelo escolhido ("" = como o modelo pede) */
+    cotasVisual: function (v) {
+      var e = this.estado(); if (!obj(e.visual).obra) return false;
+      this.mutar("Cotas e níveis do modelo de vista", [{ a: "visual", k: "obra" }], function () { var n = assign({}, e.visual.obra); if (v === "sim" || v === "nao") n.cotas = v; else delete n.cotas; e.visual.obra = n; });
+      this._visualMudou(); return true;
+    },
+    _visualMudou: function () { try { if (global.BimFocoUI && global.BimFocoUI._pintarCaixa) global.BimFocoUI._pintarCaixa(); } catch (eCx) { /* sem a caixa "Destacar" */ } this._redesenharAbertas(true); try { if (global.BimVisualUI && global.BimVisualUI.aplicar3d) global.BimVisualUI.aplicar3d(); } catch (e3) { /* sem o 3D: a planta já mudou */ } try { if (global.BimFolhaUI && global.BimFolhaUI.visualMudou) global.BimFolhaUI.visualMudou(); } catch (e4) { /* sem folha aberta */ } },
     /* função de filtro (V/G por filtro): uid → id do conjunto que manda nele */
     _filtroDe: function (ef) {
       var ids = Object.keys(obj(ef.filtros)); if (!ids.length || (!this._conjuntos && !global.BimInstPadrao)) return null;
@@ -1081,14 +1182,21 @@
       /* nivelInst: o NÍVEL DE DETALHE da vista vale para as instalações (js/biminstnivel.js: Baixo/Médio = unifilar) */
       return { p6Tag: true, p6Ocultar: this.ocultador(ef, D.estilos, this._filtroDe(ef)), p6Aramado: ef.estiloVisual === "aramado", nivelInst: ef.nivelDetalhe, escalaInst: ef.escala };
     },
+    /* A VISTA QUE NINGUÉM ABRIU ainda não tem registro. ⚠ Com um modelo de vista pronto na obra ela também é desenho de arquitetura: o Corte A posto direto na folha saía com o eletroduto e o
+       tubo por cima, e o Corte B, que já tinha sido aberto, saía limpo.
+       ⚠ Sem modelo ela segue a FITA, como a que tem registro: a planta aberta pela 1ª vez em Coordenação era desenhada como de arquitetura e nascia SEM os tubos, até o próximo redesenho */
+    _semRegistro: function (id) {
+      var e = this.estado(), vz = obj(obj(e.visual).obra).id;
+      if (!vz || !BVis() || !BVis().existe(vz)) return this.efetivo(this.vistaPadrao("planta"), e);
+      return this.efetivo(this.vistaPadrao(/^d2c-/.test(txt(id)) ? "corte" : "planta"), e);
+    },
     /* DISCIPLINA DA VISTA NA FOLHA (17/11/2026): a disciplina que a pessoa ESCOLHEU para a vista (campo das Propriedades, fita ou modelo de vista) e que não é Coordenação;
        "" = a vista é de Coordenação (ou segue a fita, que a folha não lê: um PDF não pode mudar porque a fita mudou). É o que decide se a folha sai com o meio-tom das
        outras disciplinas MESMO sem a prévia P6 (js/bimfolhaui.js desenho). Coordenação = o desenho de sempre, byte a byte. */
     disciplinaDaFolha: function (id) {
       var F = global.BimFoco; if (!F || !F.daVista) return "";
       var v = null; try { v = this.estado().vistas[id] || null; } catch (e0) { v = null; }
-      if (!v) return "";
-      var ef = this.efetivo(v, this.estado()), exp = ef.discExp === true || !!(ef.travados && ef.travados.disciplina);
+      var ef = v ? this.efetivo(v, this.estado()) : this._semRegistro(id), exp = ef.discExp === true || !!(ef.travados && ef.travados.disciplina);
       if (!exp || !ef.disciplina || F.daVista(ef.disciplina) === "coordenacao") return "";
       return ef.disciplina;
     },
@@ -1099,12 +1207,13 @@
     fundoDeSistema: function (id, soExplicita, regra) {
       var F = global.BimFoco; if (!F || !F.fundoNaVista) return null;
       var v = null; try { v = this.estado().vistas[id] || null; } catch (e0) { v = null; }
-      var ef = v ? this.efetivo(v, this.estado()) : this.vistaPadrao("planta");
+      var ef = v ? this.efetivo(v, this.estado()) : this._semRegistro(id);
       if (soExplicita && !(ef.discExp === true || (ef.travados && ef.travados.disciplina))) return null;
       var rl = soExplicita ? null : this.realceNaTela(id);
-      if (rl && regra === "ocultaNaVista") return null;
       var vd = rl || ef.disciplina; if (!vd || F.daVista(vd) === "coordenacao") return null;
       if (ef.detalhe && !rl && (regra || "fundoNaVista") === "fundoNaVista") return null;
+      if (regra === "ocultaNaVista" && this._foraDaArq(ef, rl)) return function () { return true; };   /* vista de arquitetura: nenhum traço de instalação */
+      if (rl && regra === "ocultaNaVista") return null;
       var fn = F[regra || "fundoNaVista"]; if (!fn) return null;
       if (regra === "ocultaNaVista" && !(F.OCULTA_EM && F.OCULTA_EM[F.daVista(vd)])) return null;
       return function (sis) {
@@ -1112,13 +1221,19 @@
         return fn(vd, "", disc);
       };
     },
+    /* INSTALAÇÃO DE FUNDO na tela (js/bimgrafico.js): a vista de Coordenação que segue a fita */
+    instLeve: function (id) {
+      var F = global.BimFoco, G = global.BimGrafico; if (!F || !F.daVista || !G || this.realceNaTela(id)) return false;   /* com a caixa "Destacar" em uso é ela que diz o que fica claro */
+      var v = null; try { v = this.estado().vistas[id] || null; } catch (e0) { v = null; }
+      return G.instLeve(this.efetivo(v || this.vistaPadrao("planta"), this.estado()), F.daVista);
+    },
     /* DISCIPLINA QUE SOME NA CAMADA DE INSTALAÇÃO (29/11/2026): fn(sistema) → true quando o traço/símbolo/rótulo desse sistema SAI do desenho desta vista
        (vista Hidráulica: eletroduto, caixa elétrica, "S a" do interruptor e "C14·a" do circuito). null = nada sai. `soExplicita` como no fundoDeSistema. */
     ocultaDeSistema: function (id, soExplicita) { return this.fundoDeSistema(id, soExplicita, "ocultaNaVista"); },
     /* depois de extrair: classifica por categoria e aplica a região de recorte */
     posExtracao: function (id, r, recorteExtra) {
       if (!r || !r.ok) return r;
-      var v = this.estado().vistas[id], ef = v ? this._efTela(this.efetivo(v, this.estado())) : this.vistaPadrao("planta"), D = this.dados();
+      var v = this.estado().vistas[id], ef = v ? this._efTela(this.efetivo(v, this.estado())) : this._semRegistro(id), D = this.dados();
       r.p6Estilos = this.classificar(r, ef, D.estilos, this._filtroDe(ef));
       /* NÍVEL DE DETALHE ALTO (17/11/2026): a imagem da cena das instalações (instImagens) é raster, não passa pelo meio-tom das chaves: a de uma peça de OUTRA disciplina
          que a da vista leva `fundo` e sai esmaecida (js/desenho2d.js svgInstImagens). Vista de Coordenação: nada muda. */
@@ -1141,8 +1256,30 @@
       /* SUBJACENTE (C7): o desenho de OUTRO nível por baixo da planta, em meio-tom (Propriedades › Subjacente) */
       if (ef.subj && ef.subj.nivelId != null && PLANTAS[ef.tipo] && String(ef.subj.nivelId) !== String(ef.nivelId)) { var sj = this._subjacente(ef.subj.nivelId); if (sj) r.subj = sj; }
       var cx = recorteExtra || (ef.recorte && ef.recorte.ativo && Math.abs(ef.recorte.x1 - ef.recorte.x0) > 0.01 && Math.abs(ef.recorte.y1 - ef.recorte.y0) > 0.01 ? ef.recorte : null);
+      /* PADRÃO GRÁFICO: corte e fachada param logo abaixo da construção (js/bimgrafico.js fimDoSolo). A vista com recorte da pessoa segue o recorte dela */
+      /* ⚠ a vista que nunca foi configurada não tem registro no estado e `ef` é a PLANTA padrão: o tipo vem da definição da vista, senão o corte aberto pela primeira vez vinha com o solo todo */
+      var tpS = ef.tipo; if (!v) try { tpS = (P2().def(id) || ef).tipo; } catch (eTp) {}
+      var yS = !cx && global.BimGrafico && !ef.detalhe && !ef.iso ? global.BimGrafico.fimDoSolo(r, tpS, ef.disciplina) : null;
+      /* o chão do corte: medido no solo inteiro, antes de qualquer recorte (a borda do recorte não é linha de terra) */
+      if (tpS === "corte" && global.BimGrafico && !ef.detalhe && ef.disciplina !== "estrutural") r = this._chaoDoCorte(r, cx);
+      if (yS != null) { var rs = this.recortar(r, { x0: -1e5, y0: -1e5, x1: 1e5, y1: yS }); rs.p6Estilos = r.p6Estilos; r = rs; }
       if (cx) { var rr = this.recortar(r, cx); rr.p6Estilos = r.p6Estilos; rr.p6Recorte = { x0: cx.x0, y0: cx.y0, x1: cx.x1, y1: cx.y1 }; return rr; }
       return r;
+    },
+    _chaoDoCorte: function (r, cx) {
+      var G = global.BimGrafico, ch = G.chao(r); if (!ch) return r;
+      var o = {}, viz = ["linhasK", "linhasUd", "linhasIfc", "linhasCor"].filter(function (k) { return Array.isArray(r[k]); });
+      Object.keys(r).forEach(function (k) { o[k] = r[k]; });
+      o.linhas = []; viz.forEach(function (k) { o[k] = []; });
+      arr(r.linhas).forEach(function (l, i) {
+        if (r.linhasIfc && G.enterrada(l, r.linhasIfc[i], ch)) return;
+        o.linhas.push(l); viz.forEach(function (k) { o[k].push(r[k][i]); });
+      });
+      o.cortes = arr(r.cortes).filter(function (c) { return ch.terra.indexOf(c) < 0; });
+      var segs = ch.segs;
+      if (cx) segs = segs.map(function (s) { return BimModeloVista._clipSeg(s[0], s[1], s[2], s[3], Math.min(cx.x0, cx.x1), Math.min(cx.y0, cx.y1), Math.max(cx.x0, cx.x1), Math.max(cx.y0, cx.y1)); }).filter(Boolean);
+      o.chao = segs.length ? { segs: segs, tira: ch.tira } : null;
+      return o;
     },
     /* o contorno e as linhas da planta de outro nível (extração própria, guardada até o modelo mudar) */
     _subjCache: {},
@@ -1166,7 +1303,7 @@
     extraSvg: function (id, dados, ex) {
       var v = this.estado().vistas[id], D = this.dados();
       if (!D.prontos) { this.carregarDados(); return ex; }
-      var ef = v ? this._efTela(this.efetivo(v, this.estado())) : this.vistaPadrao("planta");
+      var ef = v ? this._efTela(this.efetivo(v, this.estado())) : this._semRegistro(id);
       ex.p6 = this.pacoteDesenho(ef, (dados && dados.p6Estilos) || {}, D);
       return ex;
     },
@@ -1254,10 +1391,12 @@
           { id: "p6:nome", rotulo: "Nome da vista", tipo: "texto", valor: d.nome },
           { id: "p6:modelo", rotulo: "Modelo de vista", tipo: "lista", valor: v.modeloId || "", opcoes: [{ id: "", rotulo: "<Nenhum>" }].concat(mods.map(function (m) { return { id: m.id, rotulo: m.nome }; })) },
           { id: "p6:modelos", rotulo: "Modelos de vista", tipo: "botao", rotuloBotao: "Gerenciar modelos de vista…", fn: function () { self.abrirModelos(id); } },
+          BVis() && !v.detalhe ? { id: "p6:visual", rotulo: "Modelo pronto", tipo: "lista", valor: v.visual || "", opcoes: [{ id: "", rotulo: "Do projeto (" + BVis().nome((self.visualDe(id, true) || {}).id) + ")" }, { id: "nenhum", rotulo: "Nenhum nesta vista" }].concat(BVis().lista().slice(1).map(function (o) { return { id: o.id, rotulo: o.nome }; })) } : null,
           { id: "p6:duplicar", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar vista", fn: function () { self.duplicarVista(id, "so"); } },
           { id: "p6:duplicar-det", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar com detalhes", fn: function () { self.duplicarVista(id, "detalhes"); } },
           { id: "p6:duplicar-dep", rotulo: "Vista", tipo: "botao", rotuloBotao: "Duplicar como dependente", fn: function () { self.duplicarVista(id, "dependente"); } }
         );
+        ide.params = ide.params.filter(function (p) { return !!p; });
         if (v.depId) ide.params.unshift({ id: "p6:dep", rotulo: "Vista dependente", leitura: true, valor: "Dependente de " + (ef.depDe || "—"), motivo: "segue o V/G, a escala, o recorte e as anotações da vista-mãe" });
         /* S8: a planta criada de um nível troca de TIPO (piso ↔ estrutural ↔ forro ↔ fundação) e de nível */
         if (PLANTAS[v.tipo] && d.p6 !== "chamada") {
@@ -1352,6 +1491,10 @@
       if (pid === "p6:filtrofase") { if (bloqueado("filtroFase")) return true; v.filtroFase = valor ? txt(valor) : null; this.gravar(); this._redesenhar(id, true); return true; }
       if (pid === "p6:subj") { if (bloqueado("subj")) return true; v.subj = valor ? { nivelId: txt(valor) } : undefined; if (!valor) delete v.subj; this.gravar(); this._redesenhar(id, true); return true; }
       if (pid === "p6:ev") { if (bloqueado("estiloVisual")) return true; if (ESTILOS_VISUAIS[valor]) v.estiloVisual = valor; this.gravar(); this._redesenhar(id, true); return true; }
+      if (pid === "p6:visual") {   /* "" = segue o projeto; "nenhum" = o desenho de sempre só nesta vista */
+        this.mutar("Modelo de vista só nesta vista", [{ a: "vistas", k: id }], function () { if (valor) v.visual = txt(valor); else delete v.visual; });
+        this._redesenhar(id, true); this._repintarProps(); return true;
+      }
       if (pid === "p6:modelo") {
         var mo = this.modelo(est, valor);
         this.vincularModelo(v, mo ? mo.id : null); this.gravar(); this._redesenhar(id, true);
@@ -1752,7 +1895,7 @@
       }).join("");
       var penas = (D.penas.escalas || []).map(function (s) { return "<tr><td>1:" + s + "</td>" + arr(D.penas.tabela[String(s)]).map(function (x) { return "<td>" + String(x).replace(".", ",") + "</td>"; }).join("") + "</tr>"; }).join("");
       var cab = ""; for (var i = 1; i <= 16; i++) cab += "<th>" + i + "</th>";
-      global.UI.modal("Estilos de objeto RA", '<p class="muted" style="margin:0 0 8px">Padrão RA de detalhamento (NBR 6492 e NBR 8403): pena de projeção e de corte por categoria (mm a 1:50 entre parênteses). Vale em todas as vistas; a Visibilidade/Sobreposição de cada vista muda só nela.</p>' +
+      global.UI.modal("Estilos de objeto RA", '<p class="muted" style="margin:0 0 8px">Padrão RA de detalhamento (NBR 6492 e NBR 16861:2020): pena de projeção e de corte por categoria (mm a 1:50 entre parênteses). Vale em todas as vistas; a Visibilidade/Sobreposição de cada vista muda só nela.</p>' +
         '<div style="max-height:36vh;overflow:auto"><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Categoria</th><th>Projeção</th><th>Corte</th><th>Padrão de linha</th><th>Preenchimento</th></tr></thead><tbody>' + linhas + "</tbody></table></div>" +
         '<h4 style="margin:10px 0 4px">Penas (mm de papel)</h4><div style="overflow:auto"><table class="tbl" style="font-size:11px"><thead><tr><th>Escala</th>' + cab + "</tr></thead><tbody>" + penas + "</tbody></table></div>",
         [{ texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }]);
@@ -1928,6 +2071,7 @@
       ]);
       R.acrescentar("vista", "Vista", "Gráficos", [
         { id: "modelos-vista", rotulo: "Modelos\nde vista", icone: "camadas", dica: "Modelos de vista RA (planta arquitetônica, forro, estrutural, fundação, elevação, corte, detalhe, desenho): ligar à vista trava os parâmetros." },
+        { id: "visual-pronto", rotulo: "Modelos\nprontos", icone: "pincel", dica: "Modelos de vista prontos, com miniatura: Humanizado, Executivo Leve, Técnico em Cinza e outros. Muda a planta, o corte, a fachada, o 3D e a folha." },
         { id: "vg-vista", rotulo: "Visibilidade/\nGráficos", icone: "olho", dica: "Visibilidade/Sobreposição de gráficos (VV): mostrar, meio-tom, pena e padrão por categoria e por filtro — só nesta vista." },
         { id: "estilos-objeto", rotulo: "Estilos de\nobjeto", icone: "pincel", dica: "Estilos de objeto RA: a pena de projeção e de corte de cada categoria, o padrão de linha e o preenchimento por material (Padrão RA de detalhamento)." },
         { id: "navegador-org", rotulo: "Organizar\nnavegador", icone: "lista", dica: "Organização do navegador: vistas por tipo, por disciplina ou por nível." }
@@ -1971,6 +2115,7 @@
       reg["vista-desenho"] = function () { P2().criarDesenhoP6(); return true; };
       reg["duplicar-vista"] = function () { var a = ativa2d(); if (!a) { toast("Ative uma vista 2D (planta, corte, elevação) para duplicar.", "aviso"); return true; } self.duplicarVista(a); return true; };
       reg["modelos-vista"] = function () { self.abrirModelos(ativa2d()); return true; };
+      reg["visual-pronto"] = function () { if (global.BimVisualUI) global.BimVisualUI.abrir(); return true; };
       reg["vg-vista"] = function () {
         var a = ativa2d();
         if (!a) {
@@ -2224,7 +2369,7 @@
     /* a forma da op (sem lista dentro de lista: a nuvem recusa) */
     opValida: function (o) {
       if (!o || o.op !== "vistaAjuste" || o.id == null || !Array.isArray(o.muda) || !o.muda.length || o.muda.length > 200) return false;
-      var ALVOS = { vistas: 1, modelos: 1, estilosObj: 1, vg3d: 1 };
+      var ALVOS = { vistas: 1, modelos: 1, estilosObj: 1, vg3d: 1, visual: 1 };
       return o.muda.every(function (m) {
         return !!m && typeof m === "object" && ALVOS[m.a] === 1 && typeof m.k === "string" && m.k.length > 0 && m.k.length < 120 &&
           (m.antes == null || (typeof m.antes === "object" && !Array.isArray(m.antes))) && (m.depois == null || (typeof m.depois === "object" && !Array.isArray(m.depois))) &&
@@ -2256,25 +2401,28 @@
     },
     /* Ctrl+Z / Ctrl+Y: devolve o "antes" (ou refaz o "depois") de cada chave e redesenha */
     restaurar: function (muda, sentido) {
-      var e = this.estado(), self = this, abertas = false, nomes = [], sumiram = [], v3 = [];
+      var e = this.estado(), self = this, abertas = false, nomes = [], sumiram = [], v3 = [], vis = false;
       arr(muda).forEach(function (m) {
         if (m.a === "vg3d" && !e.vg3d) e.vg3d = {};
+        if (m.a === "visual") { if (!e.visual) e.visual = {}; vis = true; }
         var mapa = e[m.a]; if (!mapa) return;
         var val = m[sentido === "antes" ? "antes" : "depois"];
         if (val && !(num(m.pv, 0) >= PENAS_V)) val = chaveComPenaNova(m.a, val);   /* op gravada antes da 1.2.625, desfeita agora */
         if (m.a === "vistas" && VD()) VD().marcarFora(e, m.k, val == null);   /* desfazer/refazer a exclusão de uma planta automática */
         if (val == null) { delete mapa[m.k]; if (m.a === "vistas") sumiram.push(m.k); }
         else {
-          mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : m.a === "vg3d" ? V3().normEntrada(val) : self.normEstiloObj(val);
-          if (m.a === "vg3d" && !mapa[m.k]) delete mapa[m.k];
+          mapa[m.k] = m.a === "vistas" ? self.normVista(assign({}, val, { id: m.k })) : m.a === "modelos" ? self.normModelo(assign({}, val, { id: m.k })) : m.a === "vg3d" ? V3().normEntrada(val) : m.a === "visual" ? normVisual(val) : self.normEstiloObj(val);
+          if ((m.a === "vg3d" || m.a === "visual") && !mapa[m.k]) delete mapa[m.k];
           if (m.a === "vistas") nomes.push(m.k);
         }
         /* V/G da vista 3D: não redesenha plantas — devolve/refaz a sobreposição na cena */
         if (m.a === "vg3d") v3.push(m.k);
+        else if (m.a === "visual") return;   /* o modelo de vista pronto: planta, corte, folha e 3D, logo abaixo */
         else if (m.a !== "vistas") abertas = true;
       });
       this.gravar();
       v3.forEach(function (k) { try { self.aplicar3d(k); } catch (eA3) {} });
+      if (vis) this._visualMudou();
       var P = P2();
       /* a vista que o Ctrl+Z fez sumir não pode ficar com a aba aberta mostrando um desenho de vista que não existe mais */
       sumiram.forEach(function (k) { try { var G = self._G; if (G && G._bimVxAchar && G._bimVxAchar(k)) G._bimVxFechar(k); } catch (eF) {} });

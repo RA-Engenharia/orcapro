@@ -127,6 +127,7 @@
   /* metros → texto da cota. "ponto": sem zero à esquerda abaixo de 1 (".79", ".05"), "1.52", "6.70"; "virgula": "0,79", "1,52" */
   ES.numeroCota = function (vm) {
     if (typeof vm !== "number" || !isFinite(vm)) return "-";
+    if (ES.visual && /^(cm|mm)$/.test(ES.visual.cota.unidade)) return String(Math.round(vm * 100) * (ES.visual.cota.unidade === "mm" ? 10 : 1));   /* a unidade do modelo de vista pronto; o arredondamento é o de sempre (1 cm) */
     var neg = vm < -0.0049, a = Math.abs(Math.round(vm * 100) / 100), s = a.toFixed(2);
     /* ⚠ CADERNO EXECUTIVO (21/12/2026): as cotas das plantas, vistas, esquadrias e marmoraria saem em CENTÍMETROS inteiros SEM unidade ("270", "80", "5"), como na referência.
        ES.cotaCm só fica ligado durante a geração do caderno (js/arqcaderno.js gerar); as outras pranchas seguem em metros. */
@@ -164,15 +165,24 @@
   /* ------------------------------------------------------------ LARGURA DO TEXTO EM VERDANA
    * avanço dos caracteres 32–255 em milésimos do corpo, MEDIDO no verdana.ttf (hmtx / unitsPerEm 2048) — não é a Arial nem a RomanS:
    * a Verdana é mais larga. Os de 127–159 e o que não existe na fonte valem 0 (cai no padrão). */
-  var LARG = [352,394,459,818,636,1076,727,269,454,454,636,818,364,454,364,454,636,636,636,636,636,636,636,636,636,636,454,454,818,818,818,545,
+  var LARG_VERDANA = [352,394,459,818,636,1076,727,269,454,454,636,818,364,454,364,454,636,636,636,636,636,636,636,636,636,636,454,454,818,818,818,545,
     1000,684,686,698,771,632,575,775,751,421,455,693,557,843,748,787,603,787,695,684,616,732,684,989,685,615,685,454,454,454,818,636,
     636,601,623,521,623,596,352,623,633,274,344,592,274,973,633,607,623,623,427,521,394,633,592,818,592,592,525,635,454,635,818,0,
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
     352,394,636,636,636,636,454,636,636,1000,545,645,818,454,1000,636,542,818,542,542,636,642,636,364,636,542,545,645,1000,1000,1000,545,
     684,684,684,684,684,684,984,698,632,632,632,632,421,421,421,421,775,748,787,787,787,787,787,818,787,732,732,732,732,615,605,620,
     601,601,601,601,601,601,955,521,596,596,596,596,274,274,274,274,612,633,607,607,607,607,607,818,607,633,633,633,633,592,623,592];
+  /* a mesma tabela na Arial (32 a 126 e as letras acentuadas), para o PADRÃO GRÁFICO (ES.ligarGrafico) */
+  var LARG_ARIAL = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,
+    1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,
+    333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,552,400,549,333,333,333,576,537,278,333,333,365,556,834,834,834,611,
+    667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,
+    556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,549,611,556,556,556,556,500,556,500];
   var FOLGA_LARG = 1.02;
   ES.largTexto = function (s, h) {
+    var LARG = ES.grafico ? LARG_ARIAL : LARG_VERDANA;
     s = txt(s); var w = 0;
     for (var i = 0; i < s.length; i++) {
       var c = s.charCodeAt(i), v = c >= 32 && c < 256 ? LARG[c - 32] : 0;
@@ -206,10 +216,16 @@
   /* ------------------------------------------------------------ AS PEÇAS DE DESENHO (sobre um Desenho D) */
   /* a marca da cota: ponto cheio ø 0,64 + cruz fina de 2,0 mm (cabelo). A cruz não entra nos obstáculos (D.sg): é só tinta. */
   ES.marca = function (D, x, y, ux, uy) {
+    if (ES.visual && ES.visual.cota.marca !== "obliquo") {   /* MODELO DE VISTA PRONTO: ponto cheio ou seta, na cor da cota do modelo */
+      var cV = ES.visual.cota.cor, vx = ux == null ? 1 : ux, vy = uy == null ? 0 : uy, aV = ' fill="' + cV + '" stroke="none" data-cam="ARQ-COTA-MARCA" data-vs="1" data-marca="1"/>';
+      if (ES.visual.cota.marca === "ponto") D.add('<circle cx="' + n(x) + '" cy="' + n(y) + '" r="0.6"' + aV);
+      else [1, -1].forEach(function (s) { D.add('<polygon points="' + [[0, 0], [2.2, 0.42], [2.2, -0.42]].map(function (p) { return n(x + s * vx * p[0] - vy * p[1]) + "," + n(y + s * vy * p[0] + vx * p[1]); }).join(" ") + '"' + aV); });
+      return;
+    }
     /* ⚠ CADERNO EXECUTIVO: tique de TRAÇO INCLINADO a 45° da linha de cota (nada de ponto + cruz), na pena da cota (vermelha 0,13 no caderno). Só com ES.tiqueInclinado. */
     if (ES.tiqueInclinado) {
       var ax = ux == null ? 1 : ux, ay = uy == null ? 0 : uy, tx = (ax - ay) / Math.SQRT2, ty = (ay + ax) / Math.SQRT2, Lq = 1.0;
-      D.add('<line x1="' + n(x - tx * Lq) + '" y1="' + n(y - ty * Lq) + '" x2="' + n(x + tx * Lq) + '" y2="' + n(y + ty * Lq) + '"' + D.estilo("MET-COTA") + ' data-marca="1"/>');
+      D.add('<line x1="' + n(x - tx * Lq) + '" y1="' + n(y - ty * Lq) + '" x2="' + n(x + tx * Lq) + '" y2="' + n(y + ty * Lq) + '"' + D.estilo(ES.grafico ? "ARQ-COTA-MARCA" : "MET-COTA") + ' data-marca="1"/>');
       return;
     }
     var r = ES.COTA.marca_ponto_diametro / 2, b = ES.COTA.marca_cruz / 2, at = D.estilo("MET-COTA");
@@ -228,7 +244,8 @@
     D.texto = function (x, y, s, h, o) {
       o = o || {}; s = txt(s);
       if (!s) return 0;
-      var al = o.al || "E", anc = al === "C" ? "middle" : (al === "D" ? "end" : "start"), yb = o.meio ? y + 0.37 * h : y, rot = o.rot || 0, w = ES.largTexto(s, h);
+      this._ultimoTexto = s;
+      var al = o.al || "E", anc = al === "C" ? "middle" : (al === "D" ? "end" : "start"), yb = o.meio ? y + 0.37 * h : y, rot = o.rot || 0, w = ES.largTexto(s, h) * (ES.grafico && o.negrito ? 1.08 : 1);
       this.s.push('<text x="' + n(x) + '" y="' + n(yb) + '" font-size="' + n(h) + '"' + (anc !== "start" ? ' text-anchor="' + anc + '"' : "") +
         (rot ? ' transform="rotate(' + n(rot) + " " + n(x) + " " + n(yb) + ')"' : "") + (o.cor ? ' fill="' + o.cor + '"' : "") + (o.negrito ? ' font-weight="bold"' : "") + (/\s\s/.test(s) ? ' style="white-space:pre"' : "") + (o.attr || "") + ">" + esc(s) + "</text>");
       var x0 = anc === "middle" ? -w / 2 : (anc === "end" ? -w : 0), a = rot * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
@@ -239,11 +256,24 @@
     };
 
     D.tique = function (x, y, ux, uy) { ES.marca(this, x, y, ux, uy); };
+    /* MODELO DE VISTA PRONTO (js/bimvisual.js): as peças do símbolo do modelo no papel; o texto passa por D.texto, que registra o lugar dele para os outros desviarem */
+    D.pecas = function (L, em, cam) {
+      /* ⚠ uma peça por `add`, na ordem: o arranjo das folhas (js/arqdiagrama.js deslocarParte) muda de lugar elemento por elemento, e a letra tem de vir depois do fundo da bolinha */
+      var self = this, op = { cam: cam, texto: function (x, y, s, h, q) { var p = txt(q.papel); self.texto(x, y, s, h, { al: q.an === "middle" ? "C" : q.an === "end" ? "D" : "E", cor: q.cor, negrito: q.negrito, attr: ' data-vs="1"' + (/num/.test(p) ? ' data-titulo-numero="1"' : /nome/.test(p) ? ' data-titulo="1"' : "") }); } };
+      L.forEach(function (q) { var s = ES._motorVisual().svgMm([q], em, op); if (s) self.add(s); });
+    };
+    if (ES.visual) {
+      var oNivel = D.nivel;
+      D.nivel = function (x, y, valor, lado) {
+        var V = ES.visualCorte || ES.visual, m = /^([+\-±]?[\d.,]+)\s*(.*)$/.exec(txt(valor)); if (!V.nivel.ver) return; if (!m) { oNivel.call(this, x, y, valor, lado); return; }
+        var N = ES._motorVisual().nivel(V, { nome: m[2] ? m[2].charAt(0).toUpperCase() + m[2].substr(1) : "", cota: m[1] }, lado < 0 ? "esq" : "dir"); this.pecas(N.pecas, function (a, b) { return [x + a, y + b]; }, "ARQ-SIMBOLO");
+      };
+    }
 
     /* CADEIA DE COTAS (a do js/acopranchas.js, com a marca, o texto e as folgas do padrão). P = pontos colineares; off (mm) + = à esquerda do
        sentido p0→pn; valores[i] = texto do trecho i; o = { attrs, semExt, desde (folga da linha de chamada ao objeto, por ponto; false = sem linha), h, offs } */
     D.cadeia = function (P, off, valores, o) {
-      o = o || {};
+      o = o || {}; if (ES.visual && !ES.visual.cota.ver) return;   /* o modelo de vista sem cota (o humanizado) */
       if (P.length < 2) return;
       var self = this, h = o.h || ES.alturaCota(this.escCota), C = ES.COTA, nseg = P.length - 1;
       var p0 = P[0], pn = P[nseg], L = hip(pn[0] - p0[0], pn[1] - p0[1]);
@@ -300,8 +330,9 @@
       /* o número que cai em cima de linha ou de texto (móvel, deck, outra cota que passa por ali) anda AO LONGO da linha de cota até o primeiro lugar livre
          (a até meio trecho + o texto de cada lado); sem lugar, fica onde estava */
       pl.txs.forEach(function (t) {
+        if (o.txDesl != null) { t[0] += ux * o.txDesl; t[1] += uy * o.txDesl; }   /* quem chamou já escolheu onde o número fica ao longo da linha */
         var wt = ES.largTexto(t[2], h), si = Math.min(t[4], nseg - 1), seg = hip(Q[si + 1][0] - Q[si][0], Q[si + 1][1] - Q[si][1]);
-        if (!self.livreQ(ES.caixaTexto(t[0], t[1], t[2], h, { al: "C", rot: ang }), 0.2)) {
+        if (o.txDesl == null && !self.livreQ(ES.caixaTexto(t[0], t[1], t[2], h, { al: "C", rot: ang }), 0.2)) {
           var lim = Math.max(seg, wt) / 2 + wt / 2 + 1.0, ds = [];
           for (var d = 0.5; d <= lim; d += 0.5) ds.push(d, -d);
           for (var m = 0; m < ds.length; m++) {
@@ -309,7 +340,7 @@
             if (self.livreQ(ES.caixaTexto(xx, yy, t[2], h, { al: "C", rot: ang }), 0.2)) { t[0] = xx; t[1] = yy; break; }
           }
         }
-        self.texto(t[0], t[1], t[2], h, { al: "C", rot: ang, attr: t[3], cor: self.corCota || ES.corCota });
+        self.texto(t[0], t[1], t[2], h, { al: "C", rot: ang, attr: (t[3] || "") + (ES.visual ? ' data-vs="1"' : ""), cor: self.corCota || ES.corCota });   /* data-vs: já na cor do modelo de vista */
       });
       this.grupoCota("cadeia", P, pl.of, pl.txs.map(function (t) { return t[4]; }), gIni, P.map(function (p, i) {
         if (o.semExt || (o.desde && o.desde[i] === false)) return "x";
@@ -341,6 +372,20 @@
        (ligado só pelo gerador do caderno) a chamada só ANOTA o título e devolve a MESMA altura (o desenho não muda de lugar); o gerador o escreve depois, embaixo,
        com ES.tituloEmbaixo. Sem a anotação sairia duas vezes ou no lugar errado. */
     if (D._capturaTitulo && D._titulos) { D._titulos.push({ x: x, y: y, numero: numero, nome: nome, escala: escala }); return (yB + 0.9 - y) + 1.0; }
+    /* PADRÃO GRÁFICO: o título das folhas normais (js/pranchaui.js tituloVista) — número dentro do círculo, nome em negrito sobre a linha e a escala embaixo. Ocupa a MESMA altura, para nada mudar de lugar. */
+    if (ES.visual) {
+      var tV = ES.escalaTxt(escala), tVs = /^1\//.test(tV) ? "ESCALA " + tV.replace("/", ":") : ES.maiusc(tV), Tv = ES._motorVisual().tituloFolha(ES.visual, { num: String(num).replace(/^0(?=\d)/, ""), nome: nm, esc: tVs, hNome: 4.6, hEsc: 2.8, larg: function (s, h) { return ES.largTexto(s, h) * 1.08; } });
+      D.pecas(Tv.pecas, function (a, b) { return [x + a, y + 0.4 + b]; }, "ARQ-TITULO");
+      return (yB + 0.9 - y) + 1.0;
+    }
+    if (ES.grafico) {
+      var r = 4.4, cy = y + r + 0.4, xt = x + 2 * r + 2.2, hN = 4.6, wN = ES.largTexto(nm, hN) * 1.08, eG = ES.escalaTxt(escala), tE = /^1\//.test(eG) ? "ESCALA " + eG.replace("/", ":") : ES.maiusc(eG);
+      D.circ(x + r, cy, r, "ARQ-TITULO"); D.texto(x + r, cy, String(num).replace(/^0(?=\d)/, ""), 4.2, { al: "C", meio: true, negrito: true, attr: ' data-titulo-numero="1"' });
+      D.texto(xt, cy - 1.0, nm, hN, { negrito: true, attr: ' data-titulo="1"' });
+      D.linha(x + 2 * r, cy, xt + Math.max(wN, 34), cy, "ARQ-TITULO");
+      if (tE) D.texto(xt, cy + 3.4, tE, 2.8);
+      return (yB + 0.9 - y) + 1.0;
+    }
     D.texto(x, yB, num, T.titulo_numero, { attr: ' data-titulo-numero="1"' });
     D.texto(xn, yU - K.nome_acima_do_sublinhado, nm, T.titulo_nome, { attr: ' data-titulo="1"' });
     D.linha(xn, yU, xn + wNome, yU, "MET-TITULO");
@@ -363,6 +408,47 @@
   /* a altura da cota no caderno: ~1,9 mm (a referência mede 1,8), qualquer que seja a escala */
   var alturaCota0 = ES.alturaCota;
   ES.alturaCota = function (den) { return ES.cotaCm ? 1.9 : alturaCota0(den); };
+
+  /* ------------------------------------------------------------ PADRÃO GRÁFICO (29/12/2026)
+   * O pedido do Rogério: as pranchas de arquitetura "com cara de programa simples" — tudo em cabelo de 0,05 mm, letra larga de tela, texto vermelho no meio do desenho.
+   * ligarGrafico(true) troca os VALORES deste módulo no lugar (as mesmas gavetas, para quem já guardou a referência): a letra das folhas normais (Arial), vírgula decimal, tique
+   * inclinado na cota, hierarquia de penas (corte 0,35 · esquadria 0,18 · vista e cota 0,13 · móvel em cinza) e preto e cinza no lugar do vermelho e do marsala.
+   * ⚠ Vale só DURANTE a geração das pranchas (js/arqpranchas.js gerar liga e desliga no finally): o caderno executivo tem o padrão gráfico dele e lê estes mesmos números.
+   * Devolve o estado de antes; quem liga devolve com ligarGrafico(antes). */
+  ES.grafico = false;
+  var GRAFICO = {
+    PENAS: { parede_cortada: 0.35, piso_teto_em_vista: 0.25, bancada_e_batente: 0.18, marcenaria_em_vista: 0.13, folha_de_esquadria: 0.18, moldura_interna: 0.13, sublinhado_titulo: 0.35,
+             mobiliario_em_planta: 0.13, linha_de_cota: 0.13, marca_de_cota: 0.35, hachura: 0.09, leader_de_nota: 0.13, simbolo_luminotecnico: 0.18, moldura_da_folha: 0.5 },
+    PENAS_ARQ: { parede_cortada: { mm: 0.35, cor: [0, 0, 0], poche: [220, 220, 220], hachura: [220, 220, 220] }, vista: { mm: 0.18, cor: [0, 0, 0] }, chamada: { mm: 0.25, cor: [0, 0, 0], traco: "7 1.5 0.5 1.5" },
+                 forro: { mm: 0.18, cor: [74, 79, 85], hachura: [214, 217, 220] }, revestimento: { mm: 0.09, cor: [125, 131, 138] } },
+    CORES: { luminotecnico: "#111111", texto_secundario: "#6b7178" },
+    FONTE: { padrao: "Arial", marcador: "Arial Bold", reserva: "Helvetica", reserva2: "sans-serif", css: "Arial, Helvetica, sans-serif" },
+    COTA: { texto_acima_da_linha_mm: 0.8, texto_ao_lado_vertical_mm: 0.8 }
+  };
+  var ANTES = null;
+  ES.ligarGrafico = function (on) {
+    var era = ES.grafico; on = !!on; if (on === era) return era;
+    if (on) {
+      ANTES = { formatoNumero: ES.formatoNumero, tiqueInclinado: ES.tiqueInclinado };
+      Object.keys(GRAFICO).forEach(function (g) { ANTES[g] = {}; Object.keys(GRAFICO[g]).forEach(function (k) { ANTES[g][k] = ES[g][k]; ES[g][k] = GRAFICO[g][k]; }); });
+      ES.formatoNumero = "virgula"; ES.tiqueInclinado = true;
+    } else {
+      Object.keys(GRAFICO).forEach(function (g) { Object.keys(GRAFICO[g]).forEach(function (k) { ES[g][k] = ANTES[g][k]; }); });
+      ES.formatoNumero = ANTES.formatoNumero; ES.tiqueInclinado = ANTES.tiqueInclinado; ANTES = null;
+    }
+    ES.grafico = on; return era;
+  };
+
+  /* ------------------------------------------------------------ MODELO DE VISTA PRONTO (29/12/2026, js/bimvisual.js)
+   * ligarVisual({ planta: ficha, corte: ficha }) durante UMA geração: marca, unidade e cor da cota, símbolo de nível e de corte, título e tinta passam a ser os do modelo.
+   * null = o padrão de sempre. ⚠ quem liga desliga (try/finally em js/arqpranchas.js): ligado para sempre, o caderno e a folha do Bombeiro sairiam vestidos também. */
+  ES.visual = null; ES.visualCorte = null;
+  ES._motorVisual = function () { return global.BimVisual || (typeof require === "function" ? require("./bimvisual.js") : null); };
+  ES.ligarVisual = function (q) {
+    var era = { planta: ES.visual, corte: ES.visualCorte, cor: ES.corCota }, V = q && q.planta && ES._motorVisual() ? q.planta : null;
+    if (!V && !ES.visual) return era;   /* sem modelo antes e depois: não encosta em nada (o caderno tem a cor de cota dele) */
+    ES.visual = V; ES.visualCorte = V ? q.corte || V : null; ES.corCota = V ? V.cota.cor : q ? q.cor : undefined; return era;
+  };
 
   /* ------------------------------------------------------------ MARCADOR DE VISTA (A) E DE CORTE (B) — chave `marcador_de_vista` (fase 2)
    * (x, y) = o meio da base do triângulo; o ápice aponta para onde se olha (ang em graus: 0 = para cima no papel, horário). A letra fica

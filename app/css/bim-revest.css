@@ -200,7 +200,7 @@ html.rvt-puxando, html.rvt-puxando * { cursor: grabbing !important; user-select:
 .dl-dica { margin: 6px 0 0; min-height: 16px; line-height: 1.35; color: var(--rv-tx-fraco); }
 .dl-dica[data-erro] { color: var(--dl-erro); font-weight: 600; }
 /* o selo da disciplina fica no canto de baixo da tela, bem em cima desta dica */
-.rv-palco:has(.bim-tela-delim[data-ativa="1"], .bim-grade[data-quadros] > .bim-tela-delim) .rv-disc-selo { display: none !important; }
+.rv-palco[data-mk-delim][data-mk-delim][data-mk-delim] .rv-disc-selo { display: none !important; }
 
 /* a aba estreita (vistas lado a lado, tablet): só o ícone na tira */
 .dl[data-estreito="1"] .dl-topo { flex-wrap: wrap; }

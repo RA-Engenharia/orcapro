@@ -92,12 +92,14 @@
       arr(depois.folhas).forEach(function (f) { var a = ant[f.id]; if (a && self._jsonF(a) !== self._jsonF(f)) { folhas[f.id] = clone(a); n++; } });
       var car = this._jsonF(antes.carimbo || null) !== this._jsonF(depois.carimbo || null);
       var mg = this._jsonF(antes.margens || null) !== this._jsonF(depois.margens || null);   /* margens do conjunto: Ctrl+Z também volta */
+      var nr = this._jsonF(antes.norma || null) !== this._jsonF(depois.norma || null);   /* a norma da folha idem: atualizar o conjunto inteiro é UM passo só */
       /* B4: a ordem das folhas também é desfeita (Mover para cima/baixo) */
       var ordA = arr(antes.folhas).map(function (f) { return f.id; }), ordD = arr(depois.folhas).map(function (f) { return f.id; }), ord = ordA.join("|") !== ordD.join("|") && ordA.length === ordD.length;
-      if (!n && !car && !ord && !mg) return null;
+      if (!n && !car && !ord && !mg && !nr) return null;
       var p = { obra: this.obraKey(), regId: String(antes.id), folhas: folhas };
       if (ord) p.ordem = ordA;
       if (mg) p.margens = antes.margens ? clone(antes.margens) : null;
+      if (nr) p.norma = antes.norma ? clone(antes.norma) : null;
       if (car) p.carimbo = clone(antes.carimbo || null);
       return p;
     },
@@ -148,11 +150,24 @@
       try { obra = global.Store.obter(this.empresa(), "obras", this.G()._bimSel); } catch (e2) { obra = null; }
       obra = obra || {};
       var tc = tpl.carimbo || {};
-      reg = PR().normalizar({ nome: "Folhas do projeto", formato: formato || tpl.formato || "A1", orientacao: tpl.orientacao, origem: "folhas", folhas: [], coluna: tpl.coluna || [],
+      var fmt0 = formato || tpl.formato || "A1", FN0 = global.FolhaNorma, norma0 = FN0 ? FN0.paraConjuntoNovo(regs) : null;   /* só projeto novo nasce na norma nova */
+      reg = PR().normalizar({ nome: "Folhas do projeto", formato: fmt0, orientacao: tpl.orientacao || (norma0 && fmt0 === "A4" ? "retrato" : undefined), origem: "folhas", norma: norma0, folhas: [], coluna: tpl.coluna || [],
         carimbo: { modelo: tc.modelo === "simples" ? "simples" : "RA", obra: obra.nome || "", proprietario: obra.clienteNome || "",
                    local: obra.local || obra.endereco || "", data: new Date().toLocaleDateString("pt-BR") } });
       reg.obraId = String(this.G()._bimSel || ""); reg.criadoEm = new Date().toISOString(); delete reg.id;
       return reg;
+    },
+
+    /* a norma nova está ligada nas folhas desta obra? (as penas do modelo seguem a resposta: js/bimmodelovista.js) */
+    normaDaObra: function () {
+      var F = global.FolhaNorma; if (!F) return null;
+      var r = this.registros().filter(function (x) { return x && x.origem === "folhas"; })[0]; return r ? F.ativa(r) : null;
+    },
+    /* a norma mudou (ligou, desligou, tipo): as vistas trocam de pena, então o desenho guardado não serve mais */
+    normaMudou: function () {
+      this._desenhos = {};
+      try { var M = global.BimModeloVista; if (M && M._redesenharAbertas) M._redesenharAbertas(true); } catch (e) {}
+      this._repintarTodas();
     },
 
     /* uma folha nova no conjunto "Folhas do projeto" da obra (criado na 1ª vez) */
@@ -394,6 +409,9 @@
         /* o piso a REMOVER (reforma, por ambiente) vira hachura diagonal no ambiente — a regra é do motor (js/bimconstruirdemolir.js) */
         if (conv === "construirDemolir") try { var CDh = global.BimConstruirDemolir, stH = this._estadoBim(); if (CDh && stH && an.ambientes && an.ambientes.itens) an.ambientes.itens.forEach(function (it) { if (CDh.pisoRemove(stH, it.id) && it.pts && it.pts.length >= 3) it.hachura = "piso"; }); } catch (eCD) { /* sem o piso hachurado: o resto da planta sai */ }
       }
+      /* NORMA NOVA: toda letra do desenho com 2,5 mm ou mais no papel (js/folhaletra.js). Sem a norma o campo nem existe e o desenho é o de sempre */
+      var FL = global.FolhaLetra, letraN = !!(FL && this.normaDaObra()); if (letraN) est.letraMin = FL.CORPO;
+      var nPar = D.PAREDES_FOLHA && this.normaDaObra(); if (nPar) est.parede = nPar.parede || "cinza";   /* a parede cortada em cinza, com um contorno só (js/desenho2d.js PAREDES_FOLHA) */
       if (escala) est.escala = Math.max(1, Math.round(+escala));   /* a cópia com escala própria: anotação do tamanho certo nela */   /* o título é o do viewport */
       var exF = { titulo: "" };
       /* NÍVEL DE DETALHE / P6: a folha sai com as PENAS e as cores das linhas da vista (a tubulação em linha única na cor
@@ -404,30 +422,64 @@
       /* MEIO-TOM POR DISCIPLINA NA FOLHA (17/11/2026): a vista com disciplina escolhida (≠ Coordenação) sai SEMPRE com o meio-tom das outras disciplinas, com ou sem a prévia
          (hidro plena sobre arquitetura cinza, como a prancha de projeto). A vista de Coordenação segue exatamente como estava: só a prévia liga a P6 nela. */
       var comDiscF = false; try { var M6d = b2._p6 ? b2._p6() : null; comDiscF = !!(M6d && M6d.disciplinaDaFolha && M6d.disciplinaDaFolha(vistaId)); } catch (eDc) {}
-      try { var M6 = b2._p6 ? b2._p6() : null; if ((comHidroF || comDiscF) && M6 && M6.extraSvg && bruto.p6Estilos) exF = M6.extraSvg(vistaId, bruto, exF) || exF; } catch (eP6) {}
+      try { var M6 = b2._p6 ? b2._p6() : null; if ((comHidroF || comDiscF || est.visual) && M6 && M6.extraSvg && bruto.p6Estilos) exF = M6.extraSvg(vistaId, bruto, exF) || exF; } catch (eP6) {}
       /* CORES POR CATEGORIA: a folha sai SEM as cores, a menos que a vista peça "imprimir com as cores" (js/bimcorescatui.js) */
       try { var cf = global.BimCoresCatUI ? global.BimCoresCatUI.paraImpressao(vistaId, bruto, exF) : null; if (cf) { an = b2._anotar(d, cf, true); an.linhasIfc = bruto.linhasIfc || []; } } catch (eCF) { exF = { titulo: "" }; }
       /* ARQUITETURA/ESTRUTURAL: o tubo sai dos DADOS (linhas, cortes, instalação desenhada) ANTES de desenhar — vale nos dois caminhos (com e sem a prévia P6) e a cota/enquadramento
          já não veem o tubo. As penas do pedido (arquitetura) também nos dois: o caminho comum agrupa por categoria (exF.porCategoria) para o SVG carregar o data-cat. */
-      if (tagSI) an = this.semTuboDados(an);
+      var louca = tagSI === "arquitetura" && !!(global.BimGrafico && global.BimGrafico.ativo());
+      if (exF.p6) exF.p6 = this._semFita(exF.p6, vistaId, louca);
+      if (tagSI) an = this.semTuboDados(an, louca);
       if (tagSI === "arquitetura") exF.porCategoria = true;
+      /* MODELO DE VISTA PRONTO (js/bimvisual.js): a cor do material, o vidro, o piso e a sombra entram por baixo das linhas, na resolução do papel. A cópia "construir e demolir" não leva: lá a cor é informação */
+      var visF = est.visual && global.BimVisual ? global.BimVisual.ler(est.visual, est.visualTipo) : null;
+      if (visF && !tagCV) try { var ftV = b2.fotoVisual(vistaId, bruto, est, { jpeg: true }); if (ftV) an.fundoImg = ftV; this._texturaFalta(vistaId, visF); } catch (eFv) { try { console.warn("[modelo de vista] a folha saiu sem o fundo", eFv); } catch (x) {} }
       if (tagCV === "~rf") exF.semLegenda = true;   /* a legenda é o bloco da folha: o quadro da vista fica do mesmo tamanho da folha de origem */
       if (exF.p6) an.p6Estilos = exF.p6.estilos;   /* o DXF desenha dos dados: precisa saber o que o estilo da vista esconde, pinta e preenche (js/bimdxf.js) */
       var res = D.svg(an, est, exF);
       /* `def`: a vista COMO ESTAVA ao desenhar (a Prancha Viva tira a matriz dela: desenho e matriz sempre da mesma vista) */
-      var svgV = tagSI ? this.semInstalacao(res.svg) : res.svg; if (tagSI === "arquitetura") svgV = this.penasArq(svgV);   /* arquitetura: as penas do pedido */   /* só a vista GERADA como arquitetura/estrutural (diálogo) vai sem tubulação; a padrão da vista não decide */
+      var svgV = tagSI ? this.semInstalacao(res.svg, louca) : res.svg; if (tagSI === "arquitetura" && !visF) svgV = this.penasArq(svgV);   /* arquitetura: as penas do pedido */   /* só a vista GERADA como arquitetura/estrutural (diálogo) vai sem tubulação; a padrão da vista não decide */
       /* MAPA DE FUNDO NA FOLHA E NO PDF (06/12/2026): planta com o mapa ligado (ou a opção "Na folha/PDF") leva a foto na resolução do papel, embaixo do desenho, e a atribuição
          da Esri no pé da vista. Raster pronto → entra aqui (síncrono); ainda não veio → a folha sai sem ele e o pedido corre em segundo plano (repinta quando chega). O PDF espera o
          pedido (pdfVetorial). Planta sem mapa ligado: nada muda. ⚠ Falha do mapa nunca derruba a folha. */
       try { var IMPf = global.InfMapaPlantaUI, MPf = global.InfMapaPlanta; if (IMPf && MPf && d.tipo === "planta") { var ffM = IMPf.fundoFolha(vistaId, res.vb, est.escala); if (ffM) svgV = MPf.injetarNoSvg(svgV, res.vb, ffM.uri, ffM.texto, est.escala); else IMPf.pedirFolha(vistaId, res.vb, est.escala); } } catch (eMF) { /* sem o mapa: a folha sai como sempre saiu */ }
       var o = { vistaId: vistaId, nome: d.nome, tipo: d.tipo, dados: an, estilo: est, svg: svgV, vb: res.vb, pena: est.pena, penasPx: D.PENAS[est.pena], escala: est.escala, def: (function () { try { return clone(d); } catch (eDf) { return null; } })() };
+      if (visF) o.papel = { cor: visF.papel, tinta: visF.titulo.cor || visF.tinta, visual: visF.id, tipo: est.visualTipo };   /* a folha inteira veste o papel do modelo (js/pranchaui.js papelDaFolha) */
+      if (letraN) o.letra = { arrumados: {}, ordem: [] };
       this._desenhos[chave] = o;
       return o;
+    },
+    /* a textura do piso e da pedra carrega em segundo plano: a primeira folha sai com a cor lisa e é refeita UMA vez quando as texturas chegam (o PDF espera: _prepararVisualFolhas) */
+    _texturaFalta: function (vistaId, V) {
+      var self = this, b = global.BIM, k = this._desenhosObra; if (!V.fundo || !V.fundo.textura || !b || !b.fundoPreparar || this._texturaOk === k || this._texturaPed) return;
+      this._texturaPed = b.fundoPreparar(V.fundo).then(function (q) { self._texturaPed = null; self._texturaOk = k; if (q) { self._desenhos = {}; self._repintarTodas(); } }, function () { self._texturaPed = null; self._texturaOk = k; });
+    },
+    /* o modelo de vista mudou (escolheu, desfez): todo desenho guardado é do modelo velho */
+    visualMudou: function () {
+      this._desenhos = {}; this._texturaOk = null;
+      var im = this._imagensExternas; if (im) Object.keys(im).forEach(function (k) { if (/^arqsvg:/.test(k)) delete im[k]; });   /* a prancha de arquitetura já gerada é refeita do modelo ao aparecer (_semImagem) */
+      this._repintarTodas(); },
+    _prepararVisualFolhas: function (ids) {
+      var self = this, b2 = B2(), b = global.BIM, V = null; if (!b2 || !global.BimVisual || !b || !b.fundoPreparar) return Promise.resolve();
+      arr(ids).forEach(function (id) { var a = self.achar(id); arr(a && a.folha && a.folha.blocos).forEach(function (bl) { if (V || !bl || bl.tipo !== "viewport" || !bl.vistaId || /^d3:/.test(bl.vistaId)) return; try { var e = b2.estilo(bl.vistaId), v = e && e.visual ? global.BimVisual.ler(e.visual, e.visualTipo) : null; if (v && v.fundo && v.fundo.textura) V = v; } catch (e0) { /* vista que não existe mais */ } }); });
+      if (!V) return Promise.resolve(); if (this._texturaPed) return this._texturaPed; this._texturaFalta("", V); return this._texturaPed || Promise.resolve();
     },
     /* a chave do desenho de UMA cópia: com escala própria a anotação (texto, cota, marca) sai do tamanho certo
        naquela escala — o desenho é refeito nela, não esticado */
     chaveVp: function (b) { return b && b.escalaPropria ? b.vistaId + "@" + b.escala : b.vistaId; },
-    desenhoVp: function (b, refazer) { return this.desenho(b.vistaId, refazer, b.escalaPropria ? b.escala : undefined, b.semInst, b.convencao); },
+    desenhoVp: function (b, refazer) { return this._comLugar(this.desenho(b.vistaId, refazer, b.escalaPropria ? b.escala : undefined, b.semInst, b.convencao), b.recorte); },
+    /* NORMA NOVA: a letra maior ocupa mais papel, então os rótulos procuram lugar livre DENTRO do pedaço que a folha mostra (js/folhaletra.js).
+       ⚠ Aqui, e não no `desenho`: o lugar depende do recorte da cópia. Guardado por recorte (a folha pinta várias vezes por segundo e a conta de uma
+       planta cheia passa de um segundo); os 4 últimos bastam para as cópias de uma folha. Falha daqui nunca derruba a folha: sai o desenho sem arrumar */
+    _comLugar: function (dz, r) {
+      if (!dz || !dz.letra || !global.FolhaLetra) return dz;
+      var L = r || { x0: dz.vb.x, y0: dz.vb.y, x1: dz.vb.x + dz.vb.w, y1: dz.vb.y + dz.vb.h }, k = [L.x0, L.y0, L.x1, L.y1].map(function (v) { return Math.round(v * 1000); }).join(","), G = dz.letra, o, q;
+      if (G.arrumados[k]) return G.arrumados[k];
+      try { q = global.FolhaLetra.naFolha(dz.svg, { k: dz.escala / 1000, dados: dz.dados, pena: dz.penasPx && dz.penasPx.cota, limite: L }); } catch (e) { return dz; }
+      o = {}; Object.keys(dz).forEach(function (c) { o[c] = dz[c]; }); o.svg = q.svg; o.letraRestou = q.restou;
+      G.arrumados[k] = o; G.ordem.push(k); if (G.ordem.length > 4) delete G.arrumados[G.ordem.shift()];
+      return o;
+    },
     /* =====================================================================
      * VISTA 3D E ELEVAÇÃO NA FOLHA (16/11/2026, pedido do Rogério: "puxar para dentro da folha a vista 3D e as elevações, igual planta e corte")
      *   • ELEVAÇÃO (d2e-norte|sul|leste|oeste): o mesmo motor do corte, olhando de fora (js/bim2dui.js _defBase) — vetor em escala, como planta e corte.
@@ -694,7 +746,7 @@
          tabelas puxando, encolhendo"). A posição vem de PranchaUI.colunasDe — a mesma conta que desenha a tabela;
          sem ela a alça cai fora da linha. Dois cliques na alça volta às larguras automáticas (pelo texto). */
       var bt = t.ativa ? null : t.el.querySelector('[data-pv-bloco="' + ix + '"][data-pv-tipo="tabela"]'), a0 = bt ? this.achar(id) : null, blt = a0 && a0.folha.blocos[ix];
-      var cd = blt && global.PranchaUI && global.PranchaUI.colunasDe ? global.PranchaUI.colunasDe(blt) : null;
+      var cd = blt && global.PranchaUI && global.PranchaUI.colunasDe ? global.PranchaUI.colunasDe(blt, !!this.normaDaObra()) : null;
       if (cd && cd.cws) {
         var ac = cd.wa, lg = 8 / (t.escalaTela || 1);
         cd.cws.forEach(function (w, k) {
@@ -711,7 +763,7 @@
        como FRAÇÕES (b.colunas) — a tabela que crescer depois de gerar de novo mantém a proporção que a pessoa deu. */
     ajustarColuna: function (id, ix, k, dx) {
       var a = this.achar(id), b0 = a && a.folha.blocos[ix]; if (!b0 || b0.tipo !== "tabela") return false;
-      var cd = global.PranchaUI && global.PranchaUI.colunasDe ? global.PranchaUI.colunasDe(b0) : null; if (!cd || !cd.cws || !cd.cws[k]) return false;
+      var cd = global.PranchaUI && global.PranchaUI.colunasDe ? global.PranchaUI.colunasDe(b0, !!(this.normaDaObra && this.normaDaObra())) : null; if (!cd || !cd.cws || !cd.cws[k]) return false;
       var cws = cd.cws.slice(), MIN = 4, f = clone(a.folha), b = f.blocos[ix];
       if (k < cws.length - 1) {
         dx = Math.max(MIN - cws[k], Math.min(cws[k + 1] - MIN, dx)); cws[k] += dx; cws[k + 1] -= dx;
@@ -1478,10 +1530,12 @@
       ids.forEach(function (k) { inv.folhas[k] = clone(porId[k]); });
       if (p.carimbo !== undefined) inv.carimbo = clone(atual.carimbo || null);
       if (p.margens !== undefined) inv.margens = atual.margens ? clone(atual.margens) : null;
+      if (p.norma !== undefined) inv.norma = atual.norma ? clone(atual.norma) : null;
       var novo = clone(atual);
       novo.folhas = arr(novo.folhas).map(function (f) { return p.folhas[f.id] ? clone(p.folhas[f.id]) : f; });
       if (p.carimbo !== undefined) novo.carimbo = clone(p.carimbo);
       if (p.margens !== undefined) { if (p.margens) novo.margens = clone(p.margens); else delete novo.margens; }
+      if (p.norma !== undefined) { if (p.norma) novo.norma = clone(p.norma); else delete novo.norma; this._desenhos = {}; }   /* as penas mudam com a norma: refaz os desenhos */
       if (p.ordem) { var pos = {}; p.ordem.forEach(function (k, i) { pos[k] = i; }); novo.folhas = arr(novo.folhas).slice().sort(function (x, y) { return (pos[x.id] == null ? 1e6 : pos[x.id]) - (pos[y.id] == null ? 1e6 : pos[y.id]); }); }
       var r = global.Store.salvar(this.empresa(), "bim_pranchas", novo);
       if (!r) return false;
@@ -1570,7 +1624,7 @@
       outros.push({ id: "atualizar", rotulo: "Modelo mudou?", tipo: "botao", rotuloBotao: "Atualizar vistas", fn: function () { self._desenhos = {}; self.pintar(id); } });
       return {
         daVista: true, semEditarTipo: true, titulo: "Folha: " + this.nomeFolha(a.pr, a.folha), icone: "prancha",
-        secoes: [{ nome: "Gráficos", params: graf }, { nome: "Dados de identidade", params: ident }, { nome: "Carimbo (todas as folhas do conjunto)", params: this.paramsCarimbo(a) }].concat(global.FolhaExtras ? [{ nome: "Margens (todas as folhas do conjunto)", params: global.FolhaExtras.UI.margensParams(a) }] : [], [{ nome: "Outros", params: outros }]),
+        secoes: [{ nome: "Gráficos", params: graf }, { nome: "Dados de identidade", params: ident }, { nome: "Carimbo (todas as folhas do conjunto)", params: this.paramsCarimbo(a) }].concat(global.FolhaExtras ? [{ nome: "Margens (todas as folhas do conjunto)", params: global.FolhaExtras.UI.margensParams(a) }] : [], global.FolhaNorma && global.FolhaExtras ? [{ nome: "Norma da folha, dobras e assinatura", params: global.FolhaExtras.UI.normaParams(self, a, id) }] : [], [{ nome: "Outros", params: outros }]),
         onMudar: function (pid, valor) { self._mudarFolha(id, pid, valor); return self.props(id); }
       };
     },
@@ -1629,6 +1683,7 @@
     _mudarFolha: function (id, pid, valor) {
       if (/^c:/.test(String(pid))) { this.mudarCarimbo(id, String(pid).slice(2), valor); return; }
       if (/^m:/.test(String(pid))) { if (global.FolhaExtras) global.FolhaExtras.UI.mudarMargens(this, id, String(pid).slice(2), valor); return; }
+      if (/^n:/.test(String(pid))) { if (global.FolhaExtras) global.FolhaExtras.UI.mudarNorma(this, id, String(pid).slice(2), valor); return; }
       if (pid === "p:formato" && valor === "custom") { if (global.FolhaExtras) global.FolhaExtras.UI.formatoPersonalizado(this, id); return; }
       var a = this.achar(id); if (!a) return;
       if (pid === "p:formato" || pid === "p:orientacao") { this.trocarPapel(id, pid === "p:formato" ? { formato: String(valor) } : { orientacao: String(valor) }); return; }
@@ -2060,7 +2115,7 @@
     /* o PDF espera o mapa de fundo das plantas das folhas (a foto vem da rede, o desenho da folha é síncrono): prepara, esquece o desenho sem mapa e só então gera */
     pdfVetorial: function (ids) {
       var self = this;
-      return this._prepararMapaFolhas(ids).then(function () { return self._pdfVetorialPronto(ids); }, function () { return self._pdfVetorialPronto(ids); });
+      return this._prepararVisualFolhas(ids).then(function () { return self._prepararMapaFolhas(ids); }).then(function () { return self._pdfVetorialPronto(ids); }, function () { return self._pdfVetorialPronto(ids); });
     },
     _prepararMapaFolhas: function (ids) {
       var self = this, IMP = global.InfMapaPlantaUI, fila = [];
@@ -2266,6 +2321,9 @@
       Object.keys(this._desenhos).forEach(function (k) { if (k === id || k.indexOf(id + "@") === 0 || k.indexOf(id + "#") === 0) delete self._desenhos[k]; });
     },
     /* é tubo/conexão/caixa/louça de fundo da instalação? (a mesma regra do rótulo: user data da linha, classe IFC de tubulação e a chave de estilo "|inst:"/"|fundo:") */
+    /* PADRÃO GRÁFICO (29/12/2026): na folha de arquitetura a louça e o reservatório FICAM. Eles vêm com a chave de fundo da instalação ("|fundo:") e saíam junto com o tubo:
+       o banheiro da planta baixa ia para a folha vazio, sem vaso nem lavatório */
+    LOUCA_ARQ: /^OST_Plumbing(Fixtures|Equipment)\|(?:fundo:|inst:contorno)/,   /* inst:contorno = o reservatório visto de lado: sem ele o ripado da torre tinha um buraco branco na forma da caixa */
     _ehInstLinha: function (dados, i) {
       var U = dados.linhasUd || [], I = dados.linhasIfc || [], K = dados.linhasK || [];
       return !!((U[i] && U[i].inst) || /^IFC(PIPE|FLOW|DUCT|CABLE|VALVE)/.test(String(I[i] || "")) || /\|(?:inst|fundo):/.test(String(K[i] || "")));
@@ -2273,19 +2331,20 @@
     _ehInstCorte: function (c) { return !!(c && (c.inst || /\|(?:inst|fundo):/.test(String(c.k || "")))); },
     /* o `an` (dados anotados da vista) sem a instalação: cópia rasa com linhas/linhasK/linhasUd/linhasIfc/linhasFase filtradas pelo mesmo índice, cortes filtrados e `inst` (a linha unifilar
        desenhada pela apresentação) retirada. O objeto original não muda (o da vista de hidro continua inteiro). */
-    semTuboDados: function (an) {
-      var self = this, o = {}; Object.keys(an || {}).forEach(function (k) { o[k] = an[k]; });
+    semTuboDados: function (an, louca) {
+      var self = this, fica = function (k) { return !!louca && self.LOUCA_ARQ.test(String(k || "")); }, o = {}; Object.keys(an || {}).forEach(function (k) { o[k] = an[k]; });
       var L = arr(an && an.linhas), ficam = [];
-      L.forEach(function (l, i) { if (!self._ehInstLinha(an, i)) ficam.push(i); });
+      L.forEach(function (l, i) { if (!self._ehInstLinha(an, i) || fica((an.linhasK || [])[i])) ficam.push(i); });
       ["linhas", "linhasK", "linhasUd", "linhasIfc"].forEach(function (k) { if (Array.isArray(an[k]) && an[k].length === L.length) o[k] = ficam.map(function (i) { return an[k][i]; }); });
-      if (Array.isArray(an.cortes)) o.cortes = an.cortes.filter(function (c) { return !self._ehInstCorte(c); });
+      if (Array.isArray(an.cortes)) o.cortes = an.cortes.filter(function (c) { return !self._ehInstCorte(c) || fica(c.k); });
       if (o.inst) o.inst = null;
       return o;
     },
     /* tira do SVG da vista a imagem da cena por baixo da instalação (data-d2-inst-img) e, por segurança, o que ainda tenha chave "|inst:"/"|fundo:" (já saiu dos dados) */
-    semInstalacao: function (svg) {
+    semInstalacao: function (svg, louca) {
+      var L = louca ? this.LOUCA_ARQ : null;
       return String(svg == null ? "" : svg)
-        .replace(/<path[^>]*data-cat="[^"]*\|(?:inst|fundo):[^"]*"[^>]*\/>/g, "")
+        .replace(/<path[^>]*data-cat="([^"]*\|(?:inst|fundo):[^"]*)"[^>]*\/>/g, function (tag, ch) { return L && L.test(ch) ? tag : ""; })
         .replace(/<image[^>]*data-d2-inst-img="[^"]*"[^>]*\/>/g, "");
     },
     /* PENAS DA ARQUITETURA NO CAMINHO DO BIM (etapa 2): os valores vêm de ArqEstilo.PENAS_ARQ (js/arqestilo.js, o único lugar). Reescreve `data-mm` (a pena de PAPEL que o js/pranchaui.js usa) e a cor
@@ -2303,6 +2362,20 @@
         if (cor) tag = /style="stroke:[^";]*/.test(tag) ? tag.replace(/style="stroke:[^";]*/, 'style="stroke:' + cor) : tag;
         return tag;
       });
+    },
+    /* os estilos da vista PARA A FOLHA. ⚠ O PDF não pode mudar porque a fita mudou: a folha reaproveita o desenho da tela, e com a fita em Hidrossanitário a planta sem disciplina
+       escolhida ia para o papel com a parede em meio-tom ("|dfundo") e sem a elétrica ("|doculto"). Na folha de arquitetura a louça sai na cor dela, não em meio-tom */
+    _semFita: function (p6, vistaId, louca) {
+      var M = global.BimModeloVista, exp = true, self = this, e = p6 && p6.estilos, o = {}, mudou = false; if (!e) return p6;
+      try { exp = !M || !M.disciplinaDaFolha || !!M.disciplinaDaFolha(vistaId); } catch (e0) { exp = true; }
+      Object.keys(e).forEach(function (k) {
+        var s = e[k], n = null, lo = louca && self.LOUCA_ARQ.test(k); o[k] = s;
+        if (s && ((!exp && s.meioTom && /\|dfundo/.test(k)) || (lo && s.meioTom))) { n = {}; Object.keys(s).forEach(function (q) { n[q] = s[q]; }); n.meioTom = false; }
+        if (s && !exp && s.visivel === false && /\|doculto/.test(k)) { n = n || Object.keys(s).reduce(function (a, q) { a[q] = s[q]; return a; }, {}); n.visivel = true; }
+        if (n) { o[k] = n; mudou = true; }
+      });
+      if (!mudou) return p6;
+      var r = {}; Object.keys(p6).forEach(function (q) { r[q] = p6[q]; }); r.estilos = o; return r;
     },
     discSemTubo: function (disc) { var d = String(disc || "").toLowerCase(); return d === "arquitetura" || d === "estrutural"; },
     disciplinaDe: function (vistaId) {
@@ -2382,6 +2455,14 @@
 
       var escolhidas = todas.filter(function (v) { return !ids || ids.indexOf(v.id) >= 0; });
       var semInstGer = this.discSemTubo(opts.disciplina) ? String(opts.disciplina).toLowerCase() : "";   /* arquitetura/estrutural: os VIEWPORTS gerados levam b.semInst (sem tubo); "Todas"/Hidráulica/…: o tubo fica */
+      /* "TODAS" AS DISCIPLINAS (29/12/2026): com a planta hidráulica ou elétrica no MESMO jogo, a planta baixa, o corte e a fachada comuns são a folha de arquitetura e vão sem
+         tubo. Só na geração: a folha que já existe não perde nada. Jogo sem vista de instalação: o tubo fica, é o único lugar onde ele apareceria */
+      var temInstGer = !semInstGer && !!(global.BimGrafico && global.BimGrafico.ativo()) && escolhidas.some(function (v) { return self.DISCIPLINAS_INST.indexOf(self.disciplinaDe(v.id)) >= 0; });
+      function semInstDaVista(v) {
+        if (semInstGer) return semInstGer; if (!temInstGer) return "";
+        var M = global.BimModeloVista; try { if (M && M.disciplinaDaFolha && M.disciplinaDaFolha(v.id)) return ""; } catch (eS) { return ""; }
+        return "arquitetura";
+      }
       if (!escolhidas.length) { toast("Nenhuma vista para pôr em folha: crie as plantas, os cortes ou as elevações (Navegador › Vistas).", "aviso"); return null; }
       /* FORMATO AUTOMÁTICO (23/10/2026, opts.formato "auto"): o menor formato (A3 → A0) onde tudo cabe em escala legível, e a escala
          travada por um modelo de vista RA (o que a vista criada já traz, não uma escolha) vira ponto de partida — desce a escala
@@ -2393,7 +2474,7 @@
       var outras = this.registros().filter(function (r) { return !reg.id || String(r.id) !== String(reg.id); }), soltas = [], avisoFormato = "";
       function vistas(fixas) {
         return escolhidas.filter(function (v) { return !fixas || fixas[v.id]; }).map(function (v) {
-          var trav = self.escalaTravada(v.id), dz = self.desenho(v.id, true, undefined, semInstGer), esc = fixas ? fixas[v.id] : self.escalaPadrao(v.tipo);
+          var trav = self.escalaTravada(v.id), dz = self.desenho(v.id, true, undefined, semInstDaVista(v)), esc = fixas ? fixas[v.id] : self.escalaPadrao(v.tipo);
           if (trav) { try { esc = b2.estilo(v.id).escala; } catch (e) {} }
           return { id: v.id, nome: dz ? dz.nome : v.nome, tipo: v.tipo, disciplina: v.disciplina, ordem: v.ordem, escala: esc, fixa: !!fixas || (trav && !(auto && self.travaSolta(v.id))),
                    caixa: dz ? { w: dz.vb.w, h: dz.vb.h } : null };
@@ -2414,8 +2495,8 @@
       r.puladas = r1.puladas.concat(r.puladas);
       var pr = r.prancha; pr.id = reg.id; pr.obraId = reg.obraId; pr.criadoEm = reg.criadoEm;
       /* a marca "sem tubo" mora no VIEWPORT gerado (folhas automáticas desta geração), não na vista */
-      var idsEsc = {}; escolhidas.forEach(function (v) { idsEsc[String(v.id)] = 1; });
-      pr.folhas.forEach(function (f) { if (!f.auto) return; (f.blocos || []).forEach(function (bl) { if (bl.tipo !== "viewport" || !idsEsc[String(bl.vistaId)]) return; if (semInstGer) bl.semInst = semInstGer; else delete bl.semInst; }); });
+      var idsEsc = {}, siDe = {}; escolhidas.forEach(function (v) { idsEsc[String(v.id)] = 1; siDe[String(v.id)] = semInstDaVista(v); });
+      pr.folhas.forEach(function (f) { if (!f.auto) return; (f.blocos || []).forEach(function (bl) { if (bl.tipo !== "viewport" || !idsEsc[String(bl.vistaId)]) return; var siB = siDe[String(bl.vistaId)]; if (siB) bl.semInst = siB; else delete bl.semInst; }); });
       if (!pr.id) delete pr.id;
       var salvo = this.salvarRegistro(pr); if (!salvo) return null;
       this._repintarTodas(); this._renomearAbas();

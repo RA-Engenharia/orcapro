@@ -190,7 +190,7 @@
     var cat = categoriaDe(tipo, discPeca), disc = disciplinaDe(tipo, discPeca);
     var c = est.cats[cat.id], oculto = !!(c && c.vis === false) || !!(est.discOc && est.discOc[disc]), op = c ? limpaOp(c.op) : 1;
     var rl = realceDe(est), trava = est.disc !== "coordenacao" && est.esmaecer && disc !== est.disc, fundo = trava || (!!rl && disc !== rl);
-    if (fundo) op = Math.min(op, trava ? est.fundoOp : REALCE_OP);
+    if (fundo) op = Math.min(op, trava ? est.fundoOp : est.realceOp || REALCE_OP);   /* realceOp: a casa quase transparente do modelo de vista de instalações (js/bim.js focoEstado) */
     /* OCULTA_EM: a disciplina que some neste foco (hidro → elétrica). `ocultoFoco` separa do "escondido pela pessoa" (categoria/disciplina do
        painel): o js/bim.js acende a peça escondida só pelo foco quando exporta ou desenha outra vista (o foco é jeito de VER, nunca muda o arquivo) */
     var ocultoFoco = !oculto && trava && ocultaNoFoco(est.disc, disc);

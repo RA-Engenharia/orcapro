@@ -74,7 +74,7 @@
   /* a camada da anotação pela classe do grupo do SVG do desenho 2D */
   var CAMADA_CLASSE = [
     ["d2-eixo-g", "ANOT-EIXO"], ["d2-marca", "ANOT-MARCA-CORTE"], ["d2-nivel", "ANOT-NIVEL"], ["d2-titulo", "ANOT-TITULO"],
-    ["d2-amb-legenda", "ANOT-LEGENDA"], ["d2-ambientes", "ARQ-AMBIENTE-IDENT"], ["d2-inst", "INST-REDE"], ["d2-cad", "CAD-VINCULO"],
+    ["d2-amb-legenda", "ANOT-LEGENDA"], ["d2-ambientes", "ARQ-AMBIENTE-IDENT"], ["d2-inst", "INST-REDE"], ["d2-cad", "CAD-VINCULO"], ["d2-norte", "ANOT-NORTE"], ["d2-chao", "TER-TERRENO"],
     ["d2-cota", "ANOT-COTA"], ["d2-acima", "ANOT-ACIMA"], ["d2-bloco-planta", "ARQ-BLOCOS"], ["d2-esquadrias", "ANOT-ESQUADRIA"],
     /* DETALHE por retângulo (js/desenho2d.js svgDetalhe): as camadas da parede, o piso acabado, a boca do tubo cortado e a quebra */
     ["d2-det-camada", "ARQ-PAREDE-DIVISA"], ["d2-det-nucleo", "ARQ-PAREDE-DIVISA"], ["d2-det-piso", "ARQ-PISO-CORTE"], ["d2-det-lobo", "HID-TUBULACAO-CORTE"], ["d2-det-boca", "HID-TUBULACAO-CORTE"], ["d2-det-s", "HID-TUBULACAO-CORTE"], ["d2-det-quebra", "ANOT-QUEBRA"]
@@ -533,6 +533,42 @@
     }
     return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
   }
+  /* polígono recortado pela caixa (Sutherland-Hodgman) → pontos, ou null quando não sobra nada */
+  function recortarPoli(P, cx) {
+    if (!cx) return P;
+    [[0, cx.x0, 1], [0, cx.x1, -1], [1, cx.y0, 1], [1, cx.y1, -1]].forEach(function (l) {
+      var ax = l[0], v = l[1], s = l[2], R = [];
+      P.forEach(function (a, i) {
+        var b = P[(i + 1) % P.length], da = (a[ax] - v) * s, db = (b[ax] - v) * s; if (da >= 0) R.push(a);
+        if ((da >= 0) !== (db >= 0)) { var f = da / (da - db); R.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+      });
+      P = R;
+    });
+    return P.length >= 3 ? P : null;
+  }
+  /* os trechos de L que não correm em cima de nenhum traço de M (paralelo, a até `tol`) */
+  function semRepetir(L, M, tol) {
+    var out = [];
+    L.forEach(function (l) {
+      var dx = l[2] - l[0], dy = l[3] - l[1], c = Math.sqrt(dx * dx + dy * dy); if (c < 1e-6) return; dx /= c; dy /= c;
+      var T = []; M.forEach(function (m) {
+        if (Math.abs((m[0] - l[0]) * dy - (m[1] - l[1]) * dx) > tol || Math.abs((m[2] - l[0]) * dy - (m[3] - l[1]) * dx) > tol) return;
+        var a = (m[0] - l[0]) * dx + (m[1] - l[1]) * dy, b = (m[2] - l[0]) * dx + (m[3] - l[1]) * dy; if (Math.abs(b - a) > tol) T.push([Math.min(a, b), Math.max(a, b)]);
+      });
+      var t = 0; T.sort(function (a, b) { return a[0] - b[0]; }).concat([[c, c]]).forEach(function (q) { var f = Math.min(q[0], c); if (f - t > tol) out.push([l[0] + dx * t, l[1] + dy * t, l[0] + dx * f, l[1] + dy * f]); t = Math.max(t, q[1]); });
+    });
+    return out;
+  }
+  /* ⚠ duas áreas sobrepostas na MESMA hachura se anulam (par-ímpar): no canto de duas paredes ficava um buraco branco. Cada grupo só tem polígonos que não se tocam */
+  function semSobrepor(L) {
+    var G = [];
+    L.forEach(function (P) {
+      var b = [Infinity, Infinity, -Infinity, -Infinity]; P.forEach(function (q) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); });
+      var g = null, i; for (i = 0; i < G.length && !g; i++) if (!G[i].b.some(function (o) { return b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3]; })) g = G[i];
+      if (!g) G.push(g = { b: [], L: [] }); g.b.push(b); g.L.push(P);
+    });
+    return G.map(function (g) { return g.L; });
+  }
   function dentro(x, y, cx) { return !cx || (x >= cx.x0 - 1e-9 && x <= cx.x1 + 1e-9 && y >= cx.y0 - 1e-9 && y <= cx.y1 + 1e-9); }
 
   /* ------------------------------------------- SVG do desenho 2D → DXF
@@ -717,15 +753,18 @@
        desligada em Visibilidade voltava e a cor do sistema virava preto. Sem p6Estilos (folha sem disciplina), como antes. */
     var EST = dados.p6Estilos || null;
     function estDe(ch) { return EST ? (EST[ch] || EST._ || null) : null; }
-    function vestir(ent, s) {
+    function vestir(ent, s, corte) {
       if (!ent || !s) return ent;
-      var cr = s.meioTom ? "#9aa0a6" : String(s.cor || "").toLowerCase();
+      var cr = s.meioTom ? "#9aa0a6" : String((corte && D2.P6 && D2.P6.corDeCorte ? D2.P6.corDeCorte(s) : s.cor) || "").toLowerCase();   /* o cortado sai na cor de corte, como na folha */
       if (/^#[0-9a-f]{6}$/.test(cr) && cr !== "#000000") ent.cor = cr;
       if (LT_P6[s.padrao]) ent.lt = LT_P6[s.padrao];
       return ent;
     }
     /* o preenchimento da chave → { pre, cor } do DXF; null = só o contorno */
     function encheDe(s, ch) {
+      /* folha na norma nova: a mesma cor da parede da folha (Desenho2D.PAREDES_FOLHA) — cheio na cor e, a 1:50 ou maior, a diagonal fina por cima */
+      var pf = !e.parede || dados.detalhe ? null : (s ? D2.paredeDaChave(dados, e, s, ch) : (e.corteForcado ? null : D2.paredeFolha(e, "alvenaria")));
+      if (pf) return { pre: "solido", cor: pf.cor, risco: pf.risco };
       if (!s) return e.preenchimento === "vazio" ? null : { pre: e.preenchimento };
       if (e.corteForcado && /wall|parede/i.test(ch)) return e.preenchimento === "vazio" ? null : { pre: e.preenchimento };
       var q = PRE_P6[s.preench]; if (!q) return null;
@@ -744,12 +783,15 @@
     /* AS PAREDES SAEM UNIDAS, como na folha: contorno forte só por fora e divisa fina com o revestimento (Desenho2D.P6.paredes), no lugar do
        polígono fechado de cada uma. O contorno da folha vinha também pelo SVG e saía repetido na camada ANOT (25/12/2026). */
     var par = EST && D2.P6 && D2.P6.paredes ? D2.P6.paredes({ cortes: (dados.cortes || []).filter(function (c) { return !FASE_DXF[c.fase]; }), p6Recorte: dados.p6Recorte }, e) : {};
-    Object.keys(par).forEach(function (ch) {
+    /* ⚠ COM A PAREDE CHEIA o contorno vai DEPOIS do preenchimento: no CAD quem entra por último fica por cima, e o cheio comia metade da pena grossa */
+    var depois = [];
+    function traco(fn) { if (e.parede) depois.push(fn); else fn(); }
+    Object.keys(par).forEach(function (ch) { traco(function () {
       var sp = estDe(ch); if (sp && (sp.visivel === false || sp.oculto)) return;
-      [[par[ch].segs.ext, cam("ARQ-PAREDE-CORTE", pn.corte)], [par[ch].segs.int, cam("ARQ-PAREDE-DIVISA", pn.vista)]].forEach(function (g) {
-        g[0].forEach(function (l) { var a = xf.pt(l[0], l[1]), b = xf.pt(l[2], l[3]), r = recortarSeg(a[0], a[1], b[0], b[1], rec); if (r) vestir(doc.linha(g[1], r[0], r[1], r[2], r[3]), sp); });
+      [[par[ch].segs.ext, cam("ARQ-PAREDE-CORTE", pn.corte)], [e.parede && e.escala > 25 ? [] : par[ch].segs.int, cam("ARQ-PAREDE-DIVISA", pn.vista)]].forEach(function (g) {
+        g[0].forEach(function (l) { var a = xf.pt(l[0], l[1]), b = xf.pt(l[2], l[3]), r = recortarSeg(a[0], a[1], b[0], b[1], rec); if (r) vestir(doc.linha(g[1], r[0], r[1], r[2], r[3]), sp, true); });
       });
-    });
+    }); });
     /* DETALHE: a hachura é do NÚCLEO; reboco e revestimento ficam brancos (na folha eles cobrem a hachura; no CAD nada cobre nada) */
     function nucleosDe(c) {
       var dt = dados.detalhe, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; if (!dt || !/wall|parede/i.test(c.k || "")) return [];
@@ -777,24 +819,49 @@
       if (P.length < 2) return;
       var todo = !rec || P.every(function (q) { return dentro(q[0], q[1], rec); });
       if (todo) {
-        if (!semTraco) vestir(doc.poli(n, P, !!c.fechado), sc);
+        if (!semTraco) traco(function () { vestir(doc.poli(n, P, !!c.fechado), sc, true); });
         var en = c.fechado && P.length >= 3 ? encheDe(sc, c.k || "_") : null, hk = en ? (sc ? ct[0] + "|" + en.pre + "|" + (en.cor || "") : ct[0]) : "";
-        if (en) (hach[hk] = hach[hk] || { cat: ct[0], pre: en.pre, cor: en.cor || null, doEstilo: !!sc, lacos: [] }).lacos.push.apply(hach[hk].lacos, nucleosDe(c).length ? nucleosDe(c) : [P]);
+        if (en) (hach[hk] = hach[hk] || { cat: ct[0], pre: en.pre, risco: en.risco || null, cor: en.cor || null, doEstilo: !!sc, lacos: [] }).lacos.push.apply(hach[hk].lacos, nucleosDe(c).length ? nucleosDe(c) : [P]);
       } else {
-        if (!semTraco) for (var i = 0; i + 1 < P.length + (c.fechado ? 1 : 0); i++) {
+        if (!semTraco) traco(function () { for (var i = 0; i + 1 < P.length + (c.fechado ? 1 : 0); i++) {
           var a = P[i], b = P[(i + 1) % P.length], r = recortarSeg(a[0], a[1], b[0], b[1], rec);
-          if (r) vestir(doc.linha(n, r[0], r[1], r[2], r[3]), sc);
-        }
+          if (r) vestir(doc.linha(n, r[0], r[1], r[2], r[3]), sc, true);
+        } });
+        /* a parede que passa da borda da vista também leva a cor: o preenchimento é cortado na moldura (antes ela ficava só no contorno) */
+        var enR = e.parede && c.fechado && P.length >= 3 ? encheDe(sc, c.k || "_") : null, Pr = enR && enR.pre === "solido" ? recortarPoli(P, rec) : null;
+        if (Pr) { var hr = sc ? ct[0] + "|" + enR.pre + "|" + (enR.cor || "") : ct[0]; (hach[hr] = hach[hr] || { cat: ct[0], pre: enR.pre, risco: enR.risco || null, cor: enR.cor || null, doEstilo: !!sc, lacos: [] }).lacos.push(Pr); }
       }
     });
     /* PREENCHIMENTO DO CORTE (16/11/2026): o escolhido na vista — sólido (cinza, preto, escuro) ou o padrão (45°, cruzada, tijolo, concreto) */
+    var nvW0 = opts.nivelDetalhe || e.nivelDetalhe || "alto", pfC = e.parede && dados.tipo === "planta" && nvW0 !== "baixo" ? D2.camadasFolha(dados.wf || [], e) : null;
+    /* as paredes em camadas: um corpo só na cor da folha, no lugar dos polígonos de reboco e chapisco. Antes do pilar, que fica por cima */
+    if (pfC) {
+      var porMat = {}; pfC.corpos.forEach(function (c) {
+        var P = c.pts.map(function (q) { return xf.pt(q[0], q[1]); }); if (rec && !P.every(function (q) { return dentro(q[0], q[1], rec); })) P = recortarPoli(P, rec); if (P) (porMat[c.mat] = porMat[c.mat] || []).push(P);
+      });
+      Object.keys(porMat).sort().forEach(function (m) {
+        var pf = D2.paredeFolha(e, m), G = semSobrepor(porMat[m]), cH = cam("HACHURA-ARQ-PAREDE", pn.cota);
+        G.forEach(function (L) { doc.hachura(cH, L, null, true, { cor: pf.cor }); });
+        if (pf.risco) G.forEach(function (L) { doc.hachura(cH, L, D2.PASSO_RISCO * k * xf.s, false, { cor: pf.risco }); });
+      });
+    }
     var SOL_D = { cinza: { cor: "#cfd3d8" }, solido: { cor: "#3a3a3a" }, preto: { aci: 7 } };
-    Object.keys(hach).forEach(function (hk) {
+    var ordemH = Object.keys(hach); if (e.parede) ordemH = ordemH.filter(function (q) { return !/PILAR/.test(q); }).concat(ordemH.filter(function (q) { return /PILAR/.test(q); }));
+    ordemH.forEach(function (hk) {
       var h = hach[hk], ct = h.cat, solD = h.pre === "solido" && h.cor ? { cor: h.cor } : SOL_D[h.pre], pdH = PADROES_HATCH[h.pre] ? { padrao: h.pre } : null;
       if (h.doEstilo && !solD && h.cor) { pdH = pdH || {}; pdH.cor = h.cor; }
-      if (solD) doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, null, true, solD);
+      if (solD) { doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, null, true, solD); if (h.risco) doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, D2.PASSO_RISCO * k * xf.s, false, { cor: h.risco }); }
       else doc.hachura(cam("HACHURA-" + ct, pn.cota), h.lacos, 1.6 * k * xf.s, false, pdH);
     });
+    depois.forEach(function (fn) { fn(); });
+    /* o contorno das paredes em camadas: só o que a união das paredes não traçou (a que tem porta e janela vem sem contorno do corte) */
+    if (pfC) {
+      var jaTem = []; Object.keys(par).forEach(function (ch) { var sp = estDe(ch); if (!(sp && (sp.visivel === false || sp.oculto))) jaTem = jaTem.concat(par[ch].segs.ext); });
+      var itC = []; pfC.uniao.forEach(function (w) { w.itens.forEach(function (i) { if (i.k === "camada" && i.hach !== "fino") itC.push(i); }); });
+      semRepetir(D2.fechaFrestas(D2.bordasCamadas(itC).ext), jaTem, 0.004).forEach(function (l) {
+        var a = xf.pt(l[0], l[1]), b = xf.pt(l[2], l[3]), r = recortarSeg(a[0], a[1], b[0], b[1], rec); if (r) doc.linha(cam("ARQ-PAREDE-CORTE", pn.corte), r[0], r[1], r[2], r[3]);
+      });
+    }
     /* FASES: as arestas VISTAS da peça demolida/temporária (quando o desenho as traz) */
     Object.keys(dados.linhasFase || {}).forEach(function (st) {
       var fz = FASE_DXF[st]; if (!fz) return;
@@ -860,7 +927,7 @@
         for (var iw = 0; iw < P.length; iw++) { var a2 = P[iw], b2 = P[(iw + 1) % P.length], r2 = recortarSeg(a2[0], a2[1], b2[0], b2[1], rec); if (r2) doc.linha(c, r2[0], r2[1], r2[2], r2[3]); }
         return false;
       }
-      dados.wf.forEach(function (w) {
+      (pfC ? pfC.resto : dados.wf).forEach(function (w) {
         (w.itens || []).forEach(function (it) {
           if (it.k === "camada") {
             var cm = WF_CAMADA[it.hach] || WF_CAMADA.solido, nm = seguirWf(cm[0], pn.vista), P = (it.pts || []).map(function (q) { return xf.pt(q[0], q[1]); });
@@ -1071,7 +1138,7 @@
     var P = geo.papel, doc = novoDoc({ unidade: "mm" }), PR = global.Prancha, pn = penas().media;
     doc.escala = 1;
     function Y(y) { return P.h - y; }
-    var cMold = doc.camada("FOLHA-MOLDURA", 0.70), cCar = doc.camada("FOLHA-CARIMBO", 0.25), cTx = doc.camada("FOLHA-CARIMBO-TEXTO", 0.18), cPap = doc.camada("FOLHA-PAPEL", 0.13);
+    var cMold = camadaQuadro(doc, geo), cCar = doc.camada("FOLHA-CARIMBO", 0.25), cTx = doc.camada("FOLHA-CARIMBO-TEXTO", 0.18), cPap = doc.camada("FOLHA-PAPEL", 0.13);
     function ret(c, x, y, w, h) { doc.poli(c, [[x, Y(y)], [x + w, Y(y)], [x + w, Y(y + h)], [x, Y(y + h)]], true); }
     ret(cPap, 0, 0, P.w, P.h);
     ret(cMold, geo.moldura.x, geo.moldura.y, geo.moldura.w, geo.moldura.h);
@@ -1100,11 +1167,12 @@
       if (b.mostrarTitulo !== false && b.y + b.h + 10 <= geo.moldura.y + geo.moldura.h) {   /* título fora da folha não vai (no PDF ele também some) */
         var ty = b.y + b.h + 6, r = 4;
         doc.circulo(cTit, b.x + r, Y(ty), r);
-        doc.texto(cTitT, b.x + r, Y(ty) - 1.2, 2.2, b.numeroDetalhe || "", 0, true);
+        var mT = geo.norma ? 2.5 : 0;   /* norma nova: nenhuma letra do título abaixo de 2,5 mm */
+        doc.texto(cTitT, b.x + r, Y(ty) - 1.2, Math.max(mT, 2.2), b.numeroDetalhe || "", 0, true);
         var nome = String(b.tituloVista || "").toUpperCase();
-        doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) + 0.6, 3.5 * 0.7, nome, 0, false);
+        doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) + 0.6, Math.max(mT, 3.5 * 0.7), nome, 0, false);
         doc.linha(cTit, b.x + 2 * r, Y(ty), b.x + Math.max(2 * r + 40, Math.min(b.w, 2 * r + 4 + nome.length * 2.1)), Y(ty));
-        doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) - 3.6, 2.5 * 0.7, "ESC 1:" + esc, 0, false);
+        doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) - 3.6, Math.max(mT, 2.5 * 0.7), "ESC 1:" + esc, 0, false);
       }
     });
     fimDaFolha(doc, pr, folha, geo, opts, Y, cCar, cTx, cMold);
@@ -1123,7 +1191,7 @@
     var nome = String(opts.nome || folha.numero || ("F" + folha.n));
     var L = doc.layout(nome, P.w, P.h, { papel: opts.papelNome ? opts.papelNome(P.w, P.h) : "", ctb: opts.ctbNome, camadaVp: "DEFPOINTS" });
     var info = { nome: nome, w: P.w, h: P.h, papel: L.opts.papel, viewports: [], formato: folha.formato || "", titulo: folha.conteudo || "" };
-    var cMold = doc.camada("FOLHA-MOLDURA", 0.70), cCar = doc.camada("FOLHA-CARIMBO", 0.25), cTx = doc.camada("FOLHA-CARIMBO-TEXTO", 0.18);
+    var cMold = camadaQuadro(doc, geo), cCar = doc.camada("FOLHA-CARIMBO", 0.25), cTx = doc.camada("FOLHA-CARIMBO-TEXTO", 0.18);
     var cTit = doc.camada("FOLHA-TITULO-VISTA", pn.marca), cTitT = doc.camada("FOLHA-TITULO-VISTA-TEXTO", pn.cota);
     var vistas = [];   /* o que cada viewport mostra, para o chão do MODEL e para o layout */
     (folha.blocos || []).forEach(function (b) {
@@ -1160,11 +1228,12 @@
         if (b.mostrarTitulo !== false && b.y + b.h + 10 <= M.y + M.h) {
           var ty = b.y + b.h + 6, r = 4;
           doc.circulo(cTit, b.x + r, Y(ty), r);
-          doc.texto(cTitT, b.x + r, Y(ty) - 1.2, 2.2, b.numeroDetalhe || "", 0, true);
+          var mT = geo.norma ? 2.5 : 0;
+          doc.texto(cTitT, b.x + r, Y(ty) - 1.2, Math.max(mT, 2.2), b.numeroDetalhe || "", 0, true);
           var nm = String(b.tituloVista || "").toUpperCase();
-          doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) + 0.6, 3.5 * 0.7, nm, 0, false);
+          doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) + 0.6, Math.max(mT, 3.5 * 0.7), nm, 0, false);
           doc.linha(cTit, b.x + 2 * r, Y(ty), b.x + Math.max(2 * r + 40, Math.min(b.w, 2 * r + 4 + nm.length * 2.1)), Y(ty));
-          doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) - 3.6, 2.5 * 0.7, "ESC 1:" + q.esc, 0, false);
+          doc.texto(cTitT, b.x + 2 * r + 2, Y(ty) - 3.6, Math.max(mT, 2.5 * 0.7), "ESC 1:" + q.esc, 0, false);
         }
       });
       fimDaFolha(doc, pr, folha, geo, opts, Y, cCar, cTx, cMold);
@@ -1182,6 +1251,21 @@
     });
     return info;
   }
+  /* a camada do quadro: 0,70 de sempre; na norma nova, 1,0 mm no A0 e no A1. ⚠ nome próprio para a de 1,0: no CAD único a camada é do ARQUIVO, e um A3 na
+     frente deixaria o quadro do A1 fino */
+  function camadaQuadro(doc, geo) { return geo.norma && geo.linhaQuadro > 0.7 ? doc.camada("FOLHA-MOLDURA-1", geo.linhaQuadro) : doc.camada("FOLHA-MOLDURA", 0.70); }
+  /* NORMA NOVA (js/folhanorma.js): dobras, malha, centro, escala, assinatura e QR, a MESMA lista da tela e do PDF. A guia de dobra inteira não sai */
+  function normaDxf(doc, pr, folha, geo, opts, Y) {
+    var F = global.FolhaNorma; if (!F || !geo.norma) return;
+    var el = F.elementos(pr, folha, geo, { empresa: opts.empresa });
+    el.linhas.forEach(function (l) {
+      var c = doc.camada(l.c + (l.e === 0.35 && l.c === "FOLHA-QR" ? "-LINHA" : ""), l.e, l.tr ? "TRACEJADO" : null, l.tr ? 8 : 7);
+      doc.linha(c, l.x1, Y(l.y1), l.x2, Y(l.y2));
+    });
+    el.textos.forEach(function (t) { doc.texto(doc.camada(t.c + "-TEXTO", 0.25, null, t.cor === "#111" ? 7 : 8), t.x, Y(t.y), t.h, t.s, 0, t.al === "C"); });
+    if (el.qr) rasterDxf(doc, "FOLHA-QR", F.rasterQr(el.qr), el.qr.x, el.qr.y, el.qr.tam, el.qr.tam, Y);
+    el.avisos.forEach(function (a) { if (doc.avisos.indexOf(a) < 0) doc.avisos.push(a); });
+  }
   /* o que a folha leva além das viewports (blocos de texto/tabela/imagem, coluna de notas e carimbo) — comum ao DXF da folha e ao CAD único (daFolhaCad) */
   function fimDaFolha(doc, pr, folha, geo, opts, Y, cCar, cTx, cMold) {
     var PR = global.Prancha;
@@ -1192,30 +1276,33 @@
       if (b.tipo === "viewport") return;
       if (b.tipo === "texto") {
         /* texto da folha: altura, cor, alinhamento e campos como no PDF (itálico e fonte de máquina não existem no estilo do DXF) */
-        var campos = PR && PR.camposDoTexto ? PR.camposDoTexto(pr, folha, opts.projeto, opts.empresa) : null, hm = b.alt > 0 ? b.alt : 2.0, passo = b.alt > 0 ? b.alt / 0.716 * 1.3 : 3.6;
+        var campos = PR && PR.camposDoTexto ? PR.camposDoTexto(pr, folha, opts.projeto, opts.empresa) : null, altT = geo.norma ? Math.max(2.5, +b.alt || 0) : b.alt, hm = altT > 0 ? altT : 2.0, passo = altT > 0 ? altT / 0.716 * 1.3 : 3.6;
         var camT = b.cor ? doc.camada("FOLHA-TEXTO-C" + aciDe(b.cor), 0.18, null, aciDe(b.cor)) : cTx;
         (b.linhas || []).forEach(function (l, i) {
           if (campos && PR.autotexto) l = PR.autotexto(l, campos);
           var tx = b.x; if (b.alinh === "centro") tx = b.x + b.w / 2; else if (b.alinh === "direita") tx = b.x + b.w - String(l).length * hm * 0.85;
-          doc.texto(camT, tx, Y(b.y + (b.alt > 0 ? b.alt / 0.716 + i * passo : 3 + i * passo)), hm, l, 0, b.alinh === "centro");
+          doc.texto(camT, tx, Y(b.y + (altT > 0 ? altT / 0.716 + i * passo : 3 + i * passo)), hm, l, 0, b.alinh === "centro");
         });
         return;
       }
-      if (b.tipo === "tabela") { tabelaDxf(doc, cCar, cTx, b, Y); return; }
-      if (b.tipo === "desenho") { desenhoDxf(doc, b, Y, cTx, opts); return; }
+      if (b.tipo === "tabela") { tabelaDxf(doc, cCar, cTx, b, Y, geo.norma); return; }
+      if (b.tipo === "desenho") { desenhoDxf(doc, b, Y, cTx, opts, geo.norma); return; }
       ret(cCar, b.x, b.y, b.w, b.h);
-      doc.texto(cTx, b.x + b.w / 2, Y(b.y + b.h / 2), 2.2, (b.tipo === "vista" ? "Vista 3D: " : "Imagem: ") + (b.titulo || "") + " (no PDF)", 0, true);
+      doc.texto(cTx, b.x + b.w / 2, Y(b.y + b.h / 2), geo.norma ? 2.5 : 2.2, (b.tipo === "vista" ? "Vista 3D: " : "Imagem: ") + (b.titulo || "") + " (no PDF)", 0, true);
       if (b.titulo) doc.texto(cTx, b.x, Y(b.y + b.h + 5), 3.0, b.titulo, 0, false);
     });
     /* coluna e carimbo */
-    var col = geo.coluna, car = geo.carimbo;
+    var col = geo.coluna, car = geo.carimbo;
+    if (geo.norma && geo.qr && geo.qr.faixaY !== undefined) car = { y: geo.qr.faixaY };   /* a nota para antes do QR */
+    if (geo.semColuna && geo.notas) { col = geo.notas; car = { y: col.y + col.h }; }   /* norma nova, carimbo no pé: as notas vão para a faixa à esquerda dele */
     if (!geo.semColuna) doc.linha(cMold, col.x, Y(col.y), col.x, Y(col.y + col.h));
     var yy = col.y + 6;
     (pr.coluna || []).forEach(function (sx) {
-      doc.texto(cTx, col.x + 3, Y(yy), 2.2, sx.titulo, 0, false); yy += 4.2;
-      (sx.itens || []).forEach(function (it) { if (yy < car.y - 4) { doc.texto(cTx, col.x + 5, Y(yy), 1.8, "- " + it, 0, false); yy += 3.4; } });
+      doc.texto(cTx, col.x + 3, Y(yy), geo.norma ? 2.5 : 2.2, sx.titulo, 0, false); yy += geo.norma ? 4.8 : 4.2;
+      (sx.itens || []).forEach(function (it) { if (yy < car.y - 4) { doc.texto(cTx, col.x + 5, Y(yy), geo.norma ? 2.5 : 1.8, "- " + it, 0, false); yy += geo.norma ? 4.4 : 3.4; } });
       yy += 2;
     });
+    normaDxf(doc, pr, folha, geo, opts, Y);
     if (PR && PR.modeloCarimbo && PR.modeloCarimbo(pr) === "RA" && PR.carimboRA) carimboRADxf(doc, pr, folha, geo, opts, Y);
     else carimboDxf(doc, cMold, cCar, cTx, pr, folha, geo, opts.projeto, Y);
   }
@@ -1227,7 +1314,7 @@
     ACI_DESENHO.forEach(function (c) { var q = c[0], d = Math.pow(r - parseInt(q.slice(1, 3), 16), 2) + Math.pow(g - parseInt(q.slice(3, 5), 16), 2) + Math.pow(b - parseInt(q.slice(5, 7), 16), 2); if (d < bd) { bd = d; best = c[1]; } });
     return best;
   }
-  function desenhoDxf(doc, b, Y, cTx, opts) {
+  function desenhoDxf(doc, b, Y, cTx, opts, norma) {
     var FDx = global.FolhaDesenho; if (!FDx) return;
     var esp = b.esp || 0.25, aci = aciDe(b.cor), nome = "FOLHA-DESENHO-" + String(esp).replace(".", "_") + "-C" + aci, cam = doc.camada(nome, esp, null, aci);
     FDx.primitivas(b).forEach(function (q) {
@@ -1244,7 +1331,7 @@
       else if (q.t === "arco") e = doc.arco(c, q.x, Y(q.y), q.r, q.a0, q.a1);   /* mesmo sentido anti-horário do FolhaGeom: só o y troca */
       else if (q.t === "texto") {
         /* TEXT do DXF nasce no começo ou no meio da linha de base; "end" recua a largura estimada (0,6 da altura por letra) */
-        var alt = q.h * 0.7, ang = q.ang || 0, tx = q.x, ty = Y(q.y), larg = q.ancora !== "end" ? 0 : global.SvgPdf && global.SvgPdf.largura ? global.SvgPdf.largura(String(q.s), q.h, !!q.negrito) : String(q.s).length * alt * 0.85;
+        var alt = norma ? Math.max(2.5, q.h * 0.7) : q.h * 0.7, ang = q.ang || 0, tx = q.x, ty = Y(q.y), larg = q.ancora !== "end" ? 0 : global.SvgPdf && global.SvgPdf.largura ? global.SvgPdf.largura(String(q.s), q.h, !!q.negrito) : String(q.s).length * alt * 0.85;
         if (larg) { tx -= larg * Math.cos(ang * Math.PI / 180); ty -= larg * Math.sin(ang * Math.PI / 180); }
         doc.texto(q.cor ? doc.camada("FOLHA-TEXTO-C" + aciDe(q.cor), 0.18, null, aciDe(q.cor)) : cTx, tx, ty, alt, q.s, ang, q.ancora ? q.ancora === "middle" : q.centro);
       }
@@ -1290,7 +1377,21 @@
     doc.add({ t: "INSERT", camada: camada, bloco: nome, x: e.ox, y: Y(e.oy + raster.h * e.s), s: e.s });
     return true;
   }
-  function tabelaDxf(doc, cL, cT, b, Y) {
+  function tabelaDxf(doc, cL, cT, b, Y, norma) {
+    var FL = norma ? global.FolhaLetra || (typeof require === "function" ? require("./folhaletra.js") : null) : null, PT = global.Prancha;
+    if (FL && PT && PT.colunasTabela) {   /* norma nova: a mesma tabela da tela e do PDF (js/folhaletra.js), com letra de 2,5 mm */
+      var T = FL.tabela(b, b.w, PT.colunasTabela), yT = b.y;
+      T.linhas.forEach(function (l) {
+        var xT = b.x;
+        l.cels.forEach(function (c, j) {
+          var w = T.cws[j]; doc.poli(cL, [[xT, Y(yT)], [xT + w, Y(yT)], [xT + w, Y(yT + l.h)], [xT, Y(yT + l.h)]], true);
+          c.forEach(function (t, i) { if (t) doc.texto(cT, xT + w / 2, Y(yT + (l.h - (c.length - 1) * T.passo) / 2 + 1.25 + i * T.passo), 2.5, t, 0, true); }); xT += w;
+        });
+        yT += l.h;
+      });
+      if (b.titulo) doc.texto(cT, b.x, Y(b.y - 2), 2.5, b.titulo, 0, false);
+      return;
+    }
     var cab = b.cabecalho || [], lin = b.linhas || [], nc = Math.max(1, cab.length || (lin[0] || []).length), lh = 5, cw = b.w / nc;
     var rows = [cab].concat(lin);
     rows.forEach(function (r, i) {

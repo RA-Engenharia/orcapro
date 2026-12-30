@@ -53,10 +53,20 @@
     cinzaLouca: S.CORES.preto, cinzaMovel: S.CORES.preto, pocheEscuro: HX(PA.parede_cortada.poche) /* R01: o manual de referência (pág. GRAFICAÇÃO): parede cinza escuro RGB 138 com contorno preto 0,35 */, pocheCinza: "#bdbdbd",
     tracoEixo: PA.chamada.traco, tracoOculta: S.TRACEJADO
   };
+  /* as penas e os cinzas saem do js/arqestilo.js; quando ele muda de padrão (ES.ligarGrafico), as gavetas do K acompanham NO LUGAR (há módulo que guardou a referência).
+     margemCotas, topoPlanta e as alturas de letra são de quem gera (o caderno mexe nelas) e não entram aqui */
+  function lerPenas() {
+    var p = K.pena, g = !!S.grafico;
+    p.corte = PA.parede_cortada.mm; p.vista = PA.vista.mm; p.fina = PN.marcenaria_em_vista; p.cota = PN.linha_de_cota; p.hachura = PN.hachura; p.titulo = PN.sublinhado_titulo; p.moldura = PN.moldura_da_folha;
+    p.movel = PN.mobiliario_em_planta; p.leader = PN.leader_de_nota; p.luminaria = PN.simbolo_luminotecnico;
+    K.cinzaLouca = g ? "#5f656c" : S.CORES.preto; K.cinzaMovel = g ? "#7d838a" : S.CORES.preto; K.pocheEscuro = HX(PA.parede_cortada.poche); K.tracoEixo = PA.chamada.traco;
+  }
+  /* liga/desliga o padrão gráfico no estilo e aqui; devolve o estado de antes */
+  function ligarGrafico(on) { var era = S.ligarGrafico(on); lerPenas(); return era; }
 
   /* ------------------------------------------------------------ ESTILO (camadas ARQ-* sobre o estilo da casa) */
   function estilo(padrao) {
-    var A = AP(), E = A.estilo(padrao), C = conv(), PRETO = S.CORES.preto, cEx = C.existente.cor;
+    var A = AP(), E = A.estilo(padrao), C = conv(), PRETO = S.CORES.preto, cEx = C.existente.cor, GR = !!S.grafico;
     function cam(nome, mm, cor, dash) { E.camadas[nome] = { mm: mm, dash: dash || null, cor: cor || PRETO }; }
     /* parede cortada: contorno 0,30 preto por cima do preenchimento (cor da convenção) */
     cam("ARQ-PAREDE", K.pena.corte, PRETO); cam("ARQ-PAREDE-EXISTENTE", K.pena.corte, cEx);
@@ -70,11 +80,17 @@
     cam("ARQ-DIVISA", K.pena.divisa, PRETO, K.tracoEixo); cam("ARQ-EIXO", K.pena.cota, PRETO, K.tracoEixo); cam("ARQ-OCULTA", PA.vista.mm, PRETO, K.tracoOculta);
     cam("ARQ-TELHADO", K.pena.telhado, PRETO); cam("ARQ-CUMEEIRA", K.pena.cumeeira, PRETO); cam("ARQ-ESPIGAO", 0.35, PRETO); cam("ARQ-BEIRAL", PA.vista.mm, PRETO, K.tracoOculta);
     cam("ARQ-CORTE", PA.chamada.mm, HX(PA.chamada.cor), PA.chamada.traco); cam("ARQ-NIVEL", K.pena.fina, PRETO); cam("ARQ-CONTEXTO", K.pena.cota, "#8a8a8a"); cam("ARQ-FINA", K.pena.fina, PRETO);
-    cam("ARQ-PISO", PA.revestimento.mm, HX(PA.revestimento.cor)); cam("ARQ-PISO-RECORTE", PA.revestimento.mm, "#c00000"); cam("ARQ-LIDER", K.pena.leader, PRETO); cam("ARQ-SIMBOLO", K.pena.fina, PRETO);
+    cam("ARQ-PISO", PA.revestimento.mm, HX(PA.revestimento.cor)); cam("ARQ-PISO-RECORTE", PA.revestimento.mm, GR ? "#3a3f45" : "#c00000"); cam("ARQ-LIDER", K.pena.leader, PRETO); cam("ARQ-SIMBOLO", K.pena.fina, PRETO);
     cam("ARQ-FORRO", PA.forro.mm, HX(PA.forro.cor)); cam("ARQ-FORRO-HACHURA", K.pena.hachura, HX(PA.forro.hachura)); cam("ARQ-HACHURA-PAREDE", K.pena.hachura, HX(PA.parede_cortada.hachura)); cam("ARQ-FORRO-DET", K.pena.fina, "#444"); cam("ARQ-LUMINARIA", K.pena.luminaria, S.CORES.luminotecnico); cam("ARQ-SANCA", K.pena.cota, PRETO, K.tracoOculta);
     cam("ARQ-HACHURA-PERM", K.pena.hachura, "#3c7a2a"); cam("ARQ-TERRENO", 0.35, "#5a4a3a"); cam("ARQ-MURO", 0.35, PRETO); cam("ARQ-PERMEAVEL", K.pena.fina, "#3c7a2a");
     cam("ARQ-HUM", 0.18, "#555"); cam("ARQ-HUM-PISO", 0.09, "#c9c2b2"); cam("ARQ-HUM-MADEIRA", 0.09, "#9c7446"); cam("ARQ-HUM-AGUA", 0.09, "#3f9fd1"); cam("ARQ-TABELA", K.pena.tabela, PRETO); cam("ARQ-MOLDURA", K.pena.moldura, PRETO);
     cam("ARQ-QUADRO", PN.moldura_interna, PRETO); cam("ARQ-QUADRO-DIV", PN.linha_de_cota, PRETO);
+    /* PADRÃO GRÁFICO: a vista real do modelo (js/arqvista.js), a parede de apoio com contorno (forro, paginação e cobertura saíam com a parede num cinza sem borda) e o que era marrom ou verde sem precisar */
+    if (GR) {
+      cam("ARQ-VISTA", 0.13, "#2b2b2b"); cam("ARQ-PROJECAO", 0.13, "#6b7178", S.TRACEJADO); cam("ARQ-APOIO", 0.25, "#4a4f55"); cam("ARQ-TITULO", PN.sublinhado_titulo, PRETO); cam("ARQ-COTA-MARCA", PN.marca_de_cota, PRETO);
+      cam("ARQ-TERRENO", 0.5, PRETO); cam("ARQ-SIMBOLO", 0.18, PRETO); cam("ARQ-BEIRAL", 0.13, "#4a4f55", K.tracoOculta); cam("ARQ-ARCO", 0.13, "#4a4f55");
+      cam("ARQ-PAREDE-VAO", 0.25, PRETO); cam("ARQ-REFLEXO", 0.09, "#9aa0a6"); cam("ARQ-ABERTURA", 0.13, "#6b7178", S.TRACEJADO);
+    }
     E.camadas["MET-MOLDURA"] = E.camadas["ARQ-MOLDURA"]; E.camadas["MET-TABELA"] = E.camadas["ARQ-TABELA"];
     /* o que o desenho herda do estilo da casa e o padrão de interiores define: a cota (linha e marca em cabelo), o sublinhado do título, o traço fino */
     E.camadas["MET-COTA"] = { mm: K.pena.cota, dash: null, cor: PRETO }; E.camadas["MET-TITULO"] = { mm: K.pena.titulo, dash: null, cor: PRETO }; E.camadas["MET-FINA"] = { mm: K.pena.fina, dash: null, cor: PRETO };
@@ -111,6 +127,7 @@
     ["livre", "livreQ"].forEach(function (nome) {
       var o = D[nome];
       D[nome] = function () {
+        if (this._ocup && nome === "livre" && !semTracoReal(this, arguments[0], arguments[1])) return false;
         if (this._obstN !== this.sg.length) {
           var keep = [], i; for (i = 0; i < this.sg.length; i++) if (!CAM_SEM_OBSTACULO.test(this.sgc[i] || "")) keep.push(this.sg[i]);
           this._obst = keep; this._obstN = this.sg.length;
@@ -121,6 +138,22 @@
     });
     return D;
   }
+  /* A MALHA DE OCUPAÇÃO (29/12/2026): a vista real do modelo tem dezenas de milhares de segmentos; pôr cada um em D.sg deixaria a procura de lugar livre lenta demais. Em vez disso
+     cada trecho marca as casas de 0,6 mm por onde passa, e o texto só entra em caixa sem casa marcada. Sem isto o nome do quarto caía em cima da cama de verdade: o obstáculo
+     era a caixa do móvel no esquema, que é menor ou está em outro lugar. */
+  var CEL = 0.6;
+  function ocupar(D, x1, y1, x2, y2) {
+    var o = D._ocup || (D._ocup = {}), L = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)), q = Math.max(1, Math.ceil(L / (CEL * 0.5))), i;
+    for (i = 0; i <= q; i++) o[Math.floor((y1 + (y2 - y1) * i / q) / CEL) * 8192 + Math.floor((x1 + (x2 - x1) * i / q) / CEL)] = 1;
+  }
+  function semTracoReal(D, b, g) {
+    var o = D._ocup, f = Math.min(0.3, g == null ? 0.3 : g), x0 = Math.floor((b[0] - f) / CEL), x1 = Math.floor((b[2] + f) / CEL), y1 = Math.floor((b[3] + f) / CEL), x, y;
+    for (y = Math.floor((b[1] - f) / CEL); y <= y1; y++) for (x = x0; x <= x1; x++) if (o[y * 8192 + x]) return false;
+    return true;
+  }
+  /* roda `fn` sem pôr tinta: só ficam os OBSTÁCULOS que ela registra. É assim que a folha com a vista real do modelo (js/arqvista.js) continua com o nome e a cota desviando
+     do móvel e da parede: quem sabe onde eles estão são as rotinas de sempre, e o traço delas sairia por cima do de verdade */
+  function calado(D, fn) { var s = D.s; D.s = []; try { return fn(); } finally { D.s = s; } }
   /* atributos de contorno por camada, com fator (a passada larga do poché) */
   function atr(D, cam, fator) {
     var c = D.E.camadas[cam] || D.E.camadas["ARQ-SIMBOLO"] || {};
@@ -161,26 +194,34 @@
     o = o || {};
     var hs = o.alturas || [], hLin = o.h || 2.4, entre = 1.3, tent = [];
     var jogos = arr(o.jogos).length ? o.jogos : [linhas];
+    /* o.poli (papel): o bloco inteiro fica DENTRO do ambiente. A caixa que envolve um corredor em L passa pela escada e pelo quarto ao lado, e o nome caía em cima da parede */
+    var livre0 = D.livre;
+    if (o.poli) D.livre = function (b, g) {
+      var G = GEO(), xm = (b[0] + b[2]) / 2;
+      return [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [xm, b[1]], [xm, b[3]]].every(function (q) { return G.pontoEmPol(q, o.poli); }) && livre0.call(D, b, g);
+    };
     for (var j = 0; j < jogos.length; j++) {
       var L = jogos[j].filter(function (x) { return !!(x && (x.t || typeof x === "string")); }).map(function (x) { return typeof x === "string" ? { t: x } : x; });
       if (!L.length) continue;
-      [1, 0.9, 0.8].forEach(function (f) {
-        var h = hLin * f, w = 0; L.forEach(function (x) { w = Math.max(w, largTexto(x.t, x.h ? x.h * f : h)); });
+      (o.fatores || [1, 0.9, 0.8]).forEach(function (f) {
+        var h = hLin * f, w = 0; L.forEach(function (x) { w = Math.max(w, largTexto(x.t, x.h ? x.h * f : h) * (S.grafico && x.h ? 1.08 : 1)); });
         var H = L.length * h * entre + 0.6;
         var c = D.procura([pref[0], pref[1]], w + 1.2, H, area, { folga: 0.5, passo: 0.8 });
         if (c && !tent.length) tent = [c, L, h, H];
       });
       if (tent.length) break;
     }
+    D.livre = livre0;
     if (!tent.length) return null;
     var c2 = tent[0], L2 = tent[1], h2 = tent[2], H2 = tent[3], y = c2[1] - H2 / 2 + 0.3;
-    if (o.fundo) {
+    if (o.fundo || (S.visual && S.visual.ambiente.tarja && arr(o.jogos).length)) {   /* tarja: no modelo com textura o nome do cômodo ganha um fundo do papel */
       var wb = 0; L2.forEach(function (x) { wb = Math.max(wb, largTexto(x.t, x.h ? x.h * (h2 / hLin) : h2)); });
       D.add('<rect x="' + n(c2[0] - wb / 2 - 0.8) + '" y="' + n(c2[1] - H2 / 2) + '" width="' + n(wb + 1.6) + '" height="' + n(H2) + '" fill="#fff" stroke="none" data-cam="ARQ-HUM"/>');
+      if (S.grafico) (D.mascaras = D.mascaras || []).push([c2[0] - wb / 2 - 0.8, c2[1] - H2 / 2, c2[0] + wb / 2 + 0.8, c2[1] + H2 / 2]);   /* o que passa por baixo do fundo branco não aparece: não é texto em cima de linha */
     }
     L2.forEach(function (x) {
       var hh = x.h ? x.h * (h2 / hLin) : h2;
-      D.texto(c2[0], y + hh * 0.76 + 0.1, x.t, hh, { al: "C", cor: x.cor, peso: x.peso });
+      D.texto(c2[0], y + hh * 0.76 + 0.1, x.t, hh, { al: "C", cor: x.cor, peso: x.peso, negrito: !!(S.grafico && x.h) });   /* a linha com altura própria é o nome do ambiente */
       y += h2 * entre;
     });
     return c2;
@@ -197,9 +238,9 @@
       if (status === "demolido") return { cam: "ARQ-PAREDE-DEMOLIDO", fill: C.demolido.fill, hach: null, fator: 2 };
       return { cam: "ARQ-PAREDE-EXISTENTE", fill: C.existente.fill, hach: null, fator: 2 };
     }
-    if (modo === "fantasma") return { cam: "ARQ-CONTEXTO", fill: "#ececec", hach: null, fator: 1 };
+    if (modo === "fantasma") return S.grafico ? { cam: "ARQ-APOIO", fill: "#e9e9e9", hach: null, fator: 2 } : { cam: "ARQ-CONTEXTO", fill: "#ececec", hach: null, fator: 1 };
     if (modo === "humanizada") return { cam: "ARQ-HUM", fill: "#3a3a3a", hach: null, fator: 1 };
-    return { cam: "ARQ-PAREDE", fill: K.pocheEscuro, hach: "ARQ-HACHURA-PAREDE", fator: 2 };
+    return { cam: "ARQ-PAREDE", fill: K.pocheEscuro, hach: S.grafico ? null : "ARQ-HACHURA-PAREDE", fator: 2 };
   }
   /* ENCONTROS FECHADOS (R01, 29/10/2026 — pedido do Rogério na Casa 487: "os encontros das paredes precisam estar fechadinhos").
      Cada parede chega aqui como um retângulo eixo ± meia espessura; no canto em L as duas terminam no cruzamento dos EIXOS e
@@ -382,7 +423,7 @@
     var C = conv();
     pilares.forEach(function (p) {
       var P = polyPapel(M, p.pts), cam = modo === "demolir" ? (p.status === "novo" ? "ARQ-PAREDE-NOVO" : (p.status === "demolido" ? "ARQ-PAREDE-DEMOLIDO" : "ARQ-PAREDE-EXISTENTE")) : "ARQ-PAREDE";
-      var fill = modo === "demolir" ? (p.status === "novo" ? C.novo.fill : (p.status === "demolido" ? C.demolido.fill : C.existente.fill)) : K.pocheEscuro;
+      var fill = modo === "demolir" ? (p.status === "novo" ? C.novo.fill : (p.status === "demolido" ? C.demolido.fill : C.existente.fill)) : (modo === "humanizada" && S.grafico ? "#3a3a3a" : K.pocheEscuro);
       D._cam = cam; D.traco(P, true); D._cam = null;
       D.add('<polygon points="' + pts(P) + '" fill="' + fill + '"' + atr(D, cam, 1) + "/>");
     });
@@ -556,6 +597,10 @@
         if (!G.pontoEmPol([x, y], P)) continue;
         if (D.livre([x - 4, y - 5, x + w + 8, y + 3], 0.3)) { D.nivel(x, y, t, 1); ok = true; }
       }
+      if (!ok && S.grafico) {
+        var pn = D.procura([cen[0] + w / 2, cen[1] + 7], w + 12, 8, [bb[0] + 0.5, bb[1] + 0.5, bb[2] - 0.5, bb[3] - 0.5], { folga: 0.3, passo: 1 });
+        if (pn && [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(function (q) { return G.pontoEmPol([pn[0] + q[0] * (w + 12) / 2, pn[1] + q[1] * 4], P); })) { D.nivel(pn[0] - (w + 12) / 2 + 4, pn[1] + 1, t, 1); ok = true; }
+      }
       /* R02 — último recurso (diagramar como o manual): o nível entra mesmo sem vão livre, sobre fundo branco, no ponto mais perto do centro que
          esteja DENTRO do ambiente e não pise em outro texto; só não entra se nem assim houver lugar (ambiente minúsculo) */
       if (!ok && o.forcar !== false) {
@@ -599,6 +644,34 @@
   /* COTAS INTERNAS: em todo ambiente, DENTRO, o vão livre face a face (o do BIM: BimPlanta.cotasInternas mede de verdade e desvia de móvel e louça; vale
      para o ortogonal em L/T). A linha é flutuante (só as marcas); se o número não couber no lugar escolhido, a linha anda dentro do ambiente retangular
      até achar lugar livre. o.moveis = o que está no chão (obstáculo); o.semLugar (lista) recebe os ambientes que ficaram sem cota e o.cruza os que só acharam lugar com a linha por cima de móvel. */
+  /* A COTA DE DENTRO no padrão gráfico: a linha anda de 10 em 10 cm (também no ambiente recortado, desde que ali ele tenha a MESMA largura) e o número anda ao longo dela; o número fica
+     sempre DENTRO do ambiente. ⚠ antes ele entrava com fundo branco onde desse, e no banho pequeno isso apagava um pedaço da parede (29/12/2026). null = não cabe, e a folha sai sem ela */
+  function cotaNoAmbiente(D, M, pts, c, q) {
+    var G = GEO(), horiz = c.tipo === "larg", P = pts.map(function (p) { return M.Pp(p); }), desl = [0], j, i, s, melhor = null, segundo = null, terceiro = null;
+    for (j = 1; j <= 40; j++) desl.push(0.1 * j, -0.1 * j);
+    function em(t, f) { return G.pontoEmPol(horiz ? [t, f] : [f, t], pts); }
+    function mesma(f) { if (em(c.a - 0.03, f) || em(c.b + 0.03, f)) return false; for (var n1 = 0; n1 <= 8; n1++) if (!em(c.a + 0.03 + (c.b - c.a - 0.06) * n1 / 8, f)) return false; return true; }
+    function dentro(b) { var xm = (b[0] + b[2]) / 2, ym = (b[1] + b[3]) / 2; return [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [xm, b[1]], [xm, b[3]], [b[0], ym], [b[2], ym]].every(function (p) { return G.pontoEmPol(p, P); }); }
+    for (i = 0; i < desl.length && !melhor; i++) {
+      var f = c.fixo + desl[i]; if (f < q.lo + q.margem - 1e-6 || f > q.hi - q.margem + 1e-6 || !mesma(f)) continue;
+      var A0 = horiz ? M.P(c.a, f) : M.P(f, c.b), A1 = horiz ? M.P(c.b, f) : M.P(f, c.a), folga = (hip(A1[0] - A0[0], A1[1] - A0[1]) - q.tw) / 2 - 1, tira = horiz ? [A0[0] + 0.6, A0[1] - 0.3, A1[0] - 0.6, A0[1] + 0.3] : [A0[0] - 0.3, A1[1] + 0.6, A0[0] + 0.3, A0[1] - 0.6];
+      if (arr(D.tb).some(function (tb) { return cruzaCaixa(tb, tira, 0.1); }) || q.feitas.some(function (g) { return cruzaCaixa(tira, g.box, 0.2); })) continue;
+      var limpa = D.livre(tira, 0.05);
+      if (!limpa && segundo) continue;
+      for (s = 0; s <= Math.max(0, folga); s += 1.5) {
+        var achou = [s, -s].some(function (d) {
+          var mx = (A0[0] + A1[0]) / 2 + (horiz ? d : 0), my = (A0[1] + A1[1]) / 2 - (horiz ? 0 : d), box = horiz ? [mx - q.tw / 2 - 0.3, my - q.sobe - q.h * 0.76 - 0.2, mx + q.tw / 2 + 0.3, my + 0.5] : [mx - q.lado - q.h * 0.76 - 0.2, my - q.tw / 2 - 0.3, mx + 0.5, my + q.tw / 2 + 0.3];
+          if (!dentro(box) || q.feitas.some(function (g) { return cruzaCaixa(g.tira, box, 0.2); })) return false;
+          var r = { A0: A0, A1: A1, box: box, tira: tira, desl: d, limpa: limpa };
+          if (!D.livre(box, 0.2)) { if (!terceiro && !arr(D.tb).some(function (tb) { return cruzaCaixa(tb, box, 0.1); })) { terceiro = r; terceiro.mascara = true; } return false; }
+          if (limpa) melhor = r; else segundo = r;
+          return true;
+        });
+        if (achou) break;
+      }
+    }
+    return melhor || segundo || terceiro;
+  }
   function cotasInternas(D, M, ambientes, o) {
     o = o || {};
     var G = GEO(), B = BP(), q = 0;
@@ -620,6 +693,7 @@
       lista.forEach(function (c) {
         var val = cotaTxt(c.v), tw = S.largTexto(val, h), horiz = c.tipo === "larg", lo = horiz ? bb[1] : bb[0], hi = horiz ? bb[3] : bb[2], melhor = null, segundo = null;
         if (tw + 1.0 > c.v * k) return;
+        if (S.grafico) { var cg = cotaNoAmbiente(D, M, pts, c, { tw: tw, h: h, sobe: sobe, lado: lado, lo: lo, hi: hi, margem: margem, feitas: feitasAmb }); if (cg) feitasAmb.push({ c: cg, val: val, cruza: !cg.limpa, box: cg.box, tira: cg.tira }); return; }
         /* a linha do BIM primeiro; depois, no ambiente retangular, as paralelas de 5 em 5 cm, da mais perto para a mais longe */
         var desl = [0]; if (retang) { for (var j = 1; j <= 60; j++) desl.push(0.05 * j, -0.05 * j); }
         for (var i = 0; i < desl.length && !melhor; i++) {
@@ -658,7 +732,7 @@
       });
       feitasAmb.forEach(function (f) {
         if (f.c.mascara) mascara(D, f.box);
-        D.cota(f.c.A0[0], f.c.A0[1], f.c.A1[0], f.c.A1[1], 0, f.val, { desde: [false, false], semExt: true }); q++; feitas++;
+        D.cota(f.c.A0[0], f.c.A0[1], f.c.A1[0], f.c.A1[1], 0, f.val, { desde: [false, false], semExt: true, txDesl: f.c.desl }); q++; feitas++;
         if (f.cruza && o.cruza && o.cruza.indexOf(a.nome) < 0) o.cruza.push(a.nome);
       });
       if (!feitas && o.semLugar) o.semLugar.push(a.nome);
@@ -734,6 +808,39 @@
     (D._guias = D._guias || []).push([melhor.de[0], melhor.de[1], melhor.ate[0], melhor.ate[1]]);
     return true;
   }
+  /* o nome em duas linhas, no espaço mais perto do meio: "BANHO DA / SUÍTE 3"; null quando é uma palavra só */
+  function emDuas(t) {
+    var m = t.length / 2, b = -1, i; for (i = 0; i < t.length; i++) if (t.charAt(i) === " " && (b < 0 || Math.abs(i - m) < Math.abs(b - m))) b = i;
+    return b > 0 ? [t.slice(0, b), t.slice(b + 1)] : null;
+  }
+  /* roda `fn` como se só houvesse texto na folha: é a última tentativa do nome, que entra sobre fundo branco por cima do desenho */
+  function soTextos(D, fn) {   /* ⚠ a linha de cota e a de nível continuam valendo: o fundo branco apagaria um pedaço delas */
+    var oc = D._ocup, a = D.sg, b = D.sgc; D._ocup = null; D.sg = []; D.sgc = []; D._obstN = -1;
+    a.forEach(function (s, i) { if (/COTA|NIVEL/.test(b[i] || "")) { D.sg.push(s); D.sgc.push(b[i]); } });
+    try { return fn(); } finally { D._ocup = oc; D.sg = a; D.sgc = b; D._obstN = -1; }
+  }
+  /* o rótulo de UM ambiente no padrão gráfico, igual em toda planta (layout, forro, paginação): dentro do contorno, com o nome em uma ou em duas linhas;
+     sem canto livre, sobre fundo branco por cima do móvel ou da luminária (nunca da parede nem de outro texto), que é como se faz à mão num banho pequeno.
+     ⚠ o forro e a paginação chamavam o rotuloBloco direto e deixavam o banho e o vestíbulo SEM NOME na folha (29/12/2026). Devolve o centro ou null */
+  function rotuloNoAmbiente(D, M, a, jogos, o) {
+    o = o || {};
+    var c = M.P(a.cx, a.cz), b = a.bbox || GEO().bbox(a.pts), P0 = M.P(b[0], b[1]), P1 = M.P(b[2], b[3]);
+    var area = [P0[0] + 0.5, P0[1] + 0.5, P1[0] - 0.5, P1[1] - 0.5], poli = arr(a.pts).length > 2 ? a.pts.map(function (p) { return M.Pp(p); }) : null, todos = [];
+    jogos.forEach(function (j) {
+      var L = j.filter(function (x) { return !!x; }), par = L.length && L[0].h ? emDuas(L[0].t) : null;
+      todos.push(L); if (par) todos.push([{ t: par[0], h: L[0].h, cor: L[0].cor }, { t: par[1], h: L[0].h, cor: L[0].cor }].concat(L.slice(1)));
+    });
+    var cc = rotuloBloco(D, c, null, area, { jogos: todos, h: 2.4, poli: poli, fundo: o.fundo });
+    if (cc || !poli) return cc;
+    var oc = D._ocup, sg0 = D.sg, sgc0 = D.sgc, sgA = [], sgcA = [];
+    sg0.forEach(function (s, i) { if (/ARCO|PAREDE/.test(sgc0[i] || "")) { sgA.push(s); sgcA.push(sgc0[i]); } });   /* 1ª volta: por cima do móvel, mas fora do giro da porta; 2ª: onde couber */
+    D._ocup = null; D.sg = sgA; D.sgc = sgcA; D._obstN = -1;
+    try {
+      cc = rotuloBloco(D, c, null, area, { jogos: todos, h: 2.4, poli: poli, fundo: true, fatores: [1, 0.9, 0.8, 0.7, 0.62] });
+      if (!cc) { D.sg = []; D.sgc = []; D._obstN = -1; cc = rotuloBloco(D, c, null, area, { jogos: todos, h: 2.4, poli: poli, fundo: true, fatores: [1, 0.9, 0.8, 0.7] }); }
+    } finally { D._ocup = oc; D.sg = sg0; D.sgc = sgc0; D._obstN = -1; }
+    return cc;
+  }
   /* rótulos de ambiente: nome, área, piso, pé-direito — no lugar livre mais perto do centro. o.guia = a saída do nome que não cabe dentro (nomeComGuia) */
   function rotulosAmbientes(D, M, ambientes, o) {
     o = o || {};
@@ -743,9 +850,12 @@
       var area = [P0[0] + 0.5, P0[1] + 0.5, P1[0] - 0.5, P1[1] - 0.5];
       var nome = { t: txt(a.nome).toUpperCase(), h: K.hLetra.rotulo }, ar = { t: "A = " + br(a.area, 2) + " m²" }, piso = { t: "Piso: " + a.piso }, pe = { t: "PD = " + br(a.pe, 2) + " m" };
       var jogos = [];
-      if (o.completo) jogos.push([nome, ar, a.piso ? piso : null, pe]);
-      jogos.push([nome, ar], [nome]);
-      var cc = rotuloBloco(D, c, null, area, { jogos: jogos.map(function (j) { return j.filter(function (x) { return !!x; }); }), h: 2.4 });
+      /* no padrão gráfico o piso fica no quadro de acabamentos: a linha comprida é que não deixava o nome achar lugar entre os móveis */
+      if (o.completo) jogos.push([nome, ar, a.piso && !S.grafico ? piso : null, pe]);
+      jogos.push([nome, ar]);
+      jogos.push([nome]);
+      jogos = jogos.map(function (j) { return j.filter(function (x) { return !!x; }); });
+      var cc = S.grafico ? rotuloNoAmbiente(D, M, a, jogos) : rotuloBloco(D, c, null, area, { jogos: jogos, h: 2.4 });
       /* R02: sem lugar livre para o bloco inteiro, o NOME entra sobre máscara dentro do ambiente (a área e o piso estão no quadro de acabamentos) */
       if (!cc && o.guia) cc = nomeComGuia(D, M, a, ambientes, txt(a.nome).toUpperCase(), 2.2, o.guia);
       if (!cc && o.forcar !== false) cc = rotuloLivre(D, c, txt(a.nome).toUpperCase(), 2.4, arr(a.pts).map(function (p) { return M.Pp(p); }));
@@ -788,7 +898,34 @@
     return true;
   }
   /* etiquetas P01 / J01 junto de cada vão, do lado de fora da parede se houver lugar livre */
+  /* A ETIQUETA DO PADRÃO GRÁFICO: só o código, dentro de uma plaquinha, encostada no vão. A largura e a altura estão no quadro de esquadrias; repetidas em cada vão
+     ("P05A 0,80x2,10") elas se encavalavam no corredor com quatro portas. Do lado para onde a porta NÃO abre primeiro; a plaquinha tem fundo branco, então no aperto ela
+     pode ficar sobre a linha de um móvel, nunca sobre outro texto nem sobre outra parede. */
+  function etiquetasPlaca(D, M, vaos, paredesPorId) {
+    var h = 1.8, alt = 3.2, sem = [], paredes = Object.keys(paredesPorId).map(function (id) { return paredesPorId[id]; });
+    vaos.forEach(function (v) {
+      var w = paredesPorId[v.parede]; if (!w || !v.cod) return;
+      var th = num(v.rotY, w.rotY), nv = [Math.sin(th), Math.cos(th)], u = [Math.cos(th), -Math.sin(th)], wt = Math.max(5.2, largTexto(v.cod, h) + 2), c0 = M.P(v.x, v.z);
+      var lado = v.tipo === "porta" && !/correr/i.test(txt(v.famId)) && v.abreFora ? -1 : 1, emPe = Math.abs(nv[0]) > 0.7, meia = w.espessura / 2 * M.k + (emPe ? wt : alt) / 2 + 0.9, L = [], ok = null, passo;
+      [0, 1.6, 3.2, 5.2, 7.5].forEach(function (g) { [1, -1].forEach(function (s) { [0, 1, -1, 2, -2, 3, -3].forEach(function (t) {
+        L.push({ g: meia + g, s: s, t: t * (emPe ? alt : wt) * 0.6, p: g + Math.abs(t) * 1.1 + (s > 0 ? 0 : 0.8) });
+      }); }); });
+      L.sort(function (a, b) { return a.p - b.p; });
+      for (passo = 0; passo < 2 && !ok; passo++) for (var i = 0; i < L.length && !ok; i++) {
+        var q = L[i], x = c0[0] + nv[0] * lado * q.s * q.g + u[0] * q.t, y = c0[1] + nv[1] * lado * q.s * q.g + u[1] * q.t, b = [x - wt / 2, y - alt / 2, x + wt / 2, y + alt / 2];
+        if (arr(D.tb).some(function (tb) { return cruzaCaixa(tb, b, 0.3); }) || naArea(M, paredes, b)) continue;
+        if (!passo && !D.livre(b, 0.2)) continue;
+        ok = [x, y, b];
+      }
+      if (!ok) { sem.push(v.cod); return; }
+      var r = alt / 2;
+      D.add('<rect x="' + n(ok[2][0]) + '" y="' + n(ok[2][1]) + '" width="' + n(wt) + '" height="' + n(alt) + '" rx="' + n(r) + '" ry="' + n(r) + '" fill="#fff" stroke="' + S.CORES.preto + '" stroke-width="0.13" data-cam="ARQ-SIMBOLO"/>');
+      D.texto(ok[0], ok[1], v.cod, h, { al: "C", meio: true });
+    });
+    return sem;
+  }
   function etiquetasVaos(D, M, vaos, paredesPorId, o) {
+    if (o && o.placa) return etiquetasPlaca(D, M, vaos, paredesPorId);
     var h = K.hLetra.vao, semLugar = [], med = !!(o && o.medidas);
     vaos.forEach(function (v) {
       var w = paredesPorId[v.parede]; if (!w) return;
@@ -840,11 +977,43 @@
     }
     D.texto(x + metros * k, y - 0.9, br(metros, 0) + " m", 2.1, { al: "C" });
   }
+  /* linha comprida (corte, nível) que se INTERROMPE onde já há texto, como na prancha feita à mão: o número da cota embaixo da linha AA não se lia. Só reta horizontal ou vertical;
+     fora do padrão gráfico é a linha de sempre */
+  function linhaVazada(D, x1, y1, x2, y2, cam) {
+    if (S.visual && cam === "ARQ-EIXO" && !(S.visualCorte || S.visual).nivel.ver) return;   /* as linhas de nível do corte: o modelo de vista sem nível não as mostra */
+    var hz = Math.abs(y1 - y2) < 0.01, vt = Math.abs(x1 - x2) < 0.01, f = 0.7, vs = [];
+    if (!S.grafico || !(hz || vt)) { D.linha(x1, y1, x2, y2, cam); return; }
+    var i = hz ? 0 : 1, fixo = hz ? y1 : x1, a = hz ? x1 : y1, b = hz ? x2 : y2, s = a <= b ? 1 : -1, de = Math.min(a, b), ate = Math.max(a, b);
+    arr(D.tb).forEach(function (t) { if (t[1 - i] - 0.2 < fixo && t[3 - i] + 0.2 > fixo && t[i + 2] + f > de && t[i] - f < ate) vs.push([t[i] - f, t[i + 2] + f]); });
+    vs.sort(function (p, q) { return p[0] - q[0]; });
+    var at = de, tr = [];
+    vs.forEach(function (v) { if (v[0] > at) tr.push([at, v[0]]); at = Math.max(at, v[1]); });
+    if (at < ate) tr.push([at, ate]);
+    if (s < 0) tr = tr.reverse().map(function (t) { return [t[1], t[0]]; });
+    if (S.visual && (cam === "ARQ-EIXO" || cam === "ARQ-CORTE")) {   /* o nível e o corte cruzado no traço do modelo de vista */
+      var Vl = S.visualCorte || S.visual, q = cam === "ARQ-EIXO" ? { w: Vl.nivel.pena, c: Vl.nivel.corLinha || Vl.nivel.cor, tr: Vl.nivel.traco } : { w: Vl.secao.pena * 0.7, c: Vl.secao.cor, tr: Vl.secao.traco };
+      tr.forEach(function (t) { var p = hz ? [t[0], fixo, t[1], fixo] : [fixo, t[0], fixo, t[1]]; D._cam = cam; D.traco([[p[0], p[1]], [p[2], p[3]]], false); D._cam = null; D.add(S._motorVisual().svgMm([{ l: p, w: q.w, c: q.c, tr: q.tr }], function (x, y) { return [x, y]; }, { cam: cam })); });
+      return;
+    }
+    tr.forEach(function (t) { if (hz) D.linha(t[0], fixo, t[1], fixo, cam); else D.linha(fixo, t[0], fixo, t[1], cam); });
+  }
   /* marca de corte: linha traço-ponto através da planta, espessura nas pontas, letra e seta do lado que se olha */
   /* a linha do corte de a até b (já estendida), as setas e a letra em cada ponta; a letra procura lugar livre ao longo da linha prolongada */
   function marcaCorte(D, a, b, letra, olhar) {
     var dx = b[0] - a[0], dy = b[1] - a[1], L = hip(dx, dy), ux = dx / L, uy = dy / L, nx = -uy * olhar, ny = ux * olhar;
-    D.linha(a[0], a[1], b[0], b[1], "ARQ-CORTE");
+    if (S.visual) {   /* MODELO DE VISTA PRONTO: linha, símbolo e pé da marca de corte são os do modelo (js/bimvisual.js secao) */
+      var Sv = S.visual.secao, Bv = S._motorVisual(); D._cam = "ARQ-CORTE"; D.traco([a, b], false); D._cam = null;
+      D.add(Bv.svgMm([{ l: [0, 0, 1, 0], w: Sv.pena, c: Sv.cor, tr: Sv.traco }], function (t) { return t ? b : a; }, { cam: "ARQ-CORTE" }));   /* inteira: a linha do corte passa por cima do desenho */
+      [[a, -1, "ini"], [b, 1, "fim"]].forEach(function (q) {
+        var p = q[0], s = q[1], rr = Sv.r, cs = [0, 6, 10, 14, 18], i, dd = 0, ach = false;
+        for (i = 0; i < cs.length && !ach; i++) { var xc = p[0] + s * ux * (cs[i] + rr) + nx * rr * 0.3, yc = p[1] + s * uy * (cs[i] + rr) + ny * rr * 0.3; if (D.livre([xc - rr * 1.3, yc - rr * 1.3, xc + rr * 1.3, yc + rr * 1.3], 0.2)) { ach = true; dd = cs[i]; } }
+        if (dd) D.add(Bv.svgMm([{ l: [0, 0, 1, 0], w: Sv.pena, c: Sv.cor }], function (t) { return [p[0] + s * ux * dd * t, p[1] + s * uy * dd * t]; }, { cam: "ARQ-CORTE" }));
+        D.mascaras = D.mascaras || []; var mx = p[0] + s * ux * (dd + rr), my = p[1] + s * uy * (dd + rr); D.mascaras.push([mx - rr, my - rr, mx + rr, my + rr]);
+        D.pecas(Bv.secao(S.visual, { letra: letra }, q[2]), function (x, y) { return [p[0] + s * ux * (dd + x) + nx * y, p[1] + s * uy * (dd + x) + ny * y]; }, "ARQ-SIMBOLO");
+      });
+      return;
+    }
+    linhaVazada(D, a[0], a[1], b[0], b[1], "ARQ-CORTE");
     /* R02 — SÍMBOLO DO MANUAL (p.11): na ponta da linha, um CÍRCULO com a letra repetida (AA / BB) e a SETA CHEIA do lado que se olha;
        o prolongamento da linha liga a ponta ao círculo. O círculo procura lugar livre ao longo do prolongamento. */
     [a, b].forEach(function (p, i) {
@@ -858,6 +1027,7 @@
       if (!ok) { cx = p[0] + sx * ds[0]; cy = p[1] + sy * ds[0]; }
       D.linha(p[0], p[1], cx - sx * r, cy - sy * r, "ARQ-CORTE");
       D.add('<circle cx="' + n(cx) + '" cy="' + n(cy) + '" r="' + n(r) + '" fill="#fff" stroke="none"/>');
+      if (S.grafico) (D.mascaras = D.mascaras || []).push([cx - r, cy - r, cx + r, cy + r]);   /* a bolinha tem fundo branco: a folha da planta do jardim atrás dela não aparece */
       D.circ(cx, cy, r, "ARQ-SIMBOLO");
       D.texto(cx, cy + h * 0.36, letra + letra, h, { al: "C" });
       /* a seta cheia encostada no círculo, apontando para o lado que se olha */
@@ -955,9 +1125,9 @@
     return out;
   }
 
-  var ArqDesenho = { K: K, estilo: estilo, novo: novo, atr: atr, pts: pts, fundoPol: fundoPol, mapa: mapa, polyPapel: polyPapel, br: br, cotaTxt: cotaTxt, cm1: cotaTxt, escalaCota: escalaCota, titulo: titulo, nivelTxt: nivelTxt, esc: esc, n: n,
-    rotuloBloco: rotuloBloco, paredesPlanta: paredesPlanta, cortarParedesNosVaos: cortarParedesNosVaos, cortarVaos: true, cotasDivisas: cotasDivisas, niveisAmbientes: niveisAmbientes, rotuloLivre: rotuloLivre, mascara: mascara, emendarParedes: emendarParedes, rotulosMuros: rotulosMuros, pilaresPlanta: pilaresPlanta, vaosPlanta: vaosPlanta, moveisPlanta: moveisPlanta, cotasExternas: cotasExternas, cotasInternas: cotasInternas,
-    rotulosAmbientes: rotulosAmbientes, etiquetasVaos: etiquetasVaos, norte: norte, escalaGrafica: escalaGrafica, marcaCorte: marcaCorte, escolherLinhaCorte: escolherLinhaCorte, colunaNotas: colunaNotas, conferir: conferir,
+  var ArqDesenho = { K: K, ligarGrafico: ligarGrafico, calado: calado, ocupar: ocupar, estilo: estilo, novo: novo, atr: atr, pts: pts, fundoPol: fundoPol, mapa: mapa, polyPapel: polyPapel, br: br, cotaTxt: cotaTxt, cm1: cotaTxt, escalaCota: escalaCota, titulo: titulo, nivelTxt: nivelTxt, esc: esc, n: n,
+    rotuloBloco: rotuloBloco, rotuloNoAmbiente: rotuloNoAmbiente, soTextos: soTextos, paredesPlanta: paredesPlanta, cortarParedesNosVaos: cortarParedesNosVaos, cortarVaos: true, cotasDivisas: cotasDivisas, niveisAmbientes: niveisAmbientes, rotuloLivre: rotuloLivre, mascara: mascara, emendarParedes: emendarParedes, rotulosMuros: rotulosMuros, pilaresPlanta: pilaresPlanta, vaosPlanta: vaosPlanta, moveisPlanta: moveisPlanta, cotasExternas: cotasExternas, cotasInternas: cotasInternas,
+    rotulosAmbientes: rotulosAmbientes, etiquetasVaos: etiquetasVaos, norte: norte, escalaGrafica: escalaGrafica, marcaCorte: marcaCorte, linhaVazada: linhaVazada, escolherLinhaCorte: escolherLinhaCorte, colunaNotas: colunaNotas, conferir: conferir,
     estiloParede: estiloParede, conv: conv, S: S, CAM_SEM_OBSTACULO: CAM_SEM_OBSTACULO, largTexto: largTexto };
   global.ArqDesenho = ArqDesenho;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqDesenho;

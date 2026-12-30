@@ -596,6 +596,10 @@
       var penas = (D.penas.escalas || []).map(function (s) { return "<tr><td>1:" + s + "</td>" + arr(D.penas.tabela[String(s)]).map(function (x) { return "<td>" + String(x).replace(".", ",") + "</td>"; }).join("") + "</tr>"; }).join("");
       var cab = ""; for (var i = 1; i <= 16; i++) cab += "<th>" + i + "</th>";
       var h = '<p class="muted" style="margin:0 0 6px">Estilos de objeto <b>deste projeto</b>: pena de projeção e de corte, cor, padrão de linha e preenchimento por categoria e subcategoria (▸). Valem em todas as vistas que <b>não sobrepõem</b> a categoria no V/G; entre parênteses, o que vale agora. ● marca o que foi mexido. “Redefinir para RA” volta ao Padrão RA (NBR 6492 e NBR 8403).</p>' +
+        /* a porta do PADRÃO GRÁFICO (js/bimgrafico.js): quem plota em preto absoluto, ou já entregou metade do jogo no padrão antigo, volta aqui */
+        (M.padraoGrafico && global.BimGrafico ? '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><label for="rv-eo-grafico"><b>Padrão gráfico</b></label><select id="rv-eo-grafico" data-eo-grafico>' +
+          '<option value="hierarquia"' + (M.padraoGrafico() === "hierarquia" ? " selected" : "") + '>Hierarquia de cinzas (o cortado em preto, o visto mais claro)</option><option value="preto"' + (M.padraoGrafico() === "preto" ? " selected" : "") + '>Tudo preto (como era antes)</option></select>' +
+          '<span class="muted">Vale neste computador, na tela e nas folhas.</span></div>' : "") +
         '<div style="display:flex;gap:8px;margin-bottom:6px"><input type="search" data-eo-busca placeholder="Filtrar categoria…" style="flex:1"><button type="button" class="btn btn-sm" data-eo-redef-tudo>Redefinir tudo para RA</button></div>' +
         '<div style="max-height:44vh;overflow:auto"><table class="tbl" data-eo-tabela style="width:100%;font-size:12px"><thead><tr><th>Categoria</th><th>Pena projeção</th><th>Pena corte</th><th>Cor</th><th>Padrão de linha</th><th>Preenchimento do corte</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
         '<details style="margin-top:8px"><summary>Penas (mm de papel)</summary><div style="overflow:auto"><table class="tbl" style="font-size:11px"><thead><tr><th>Escala</th>' + cab + "</tr></thead><tbody>" + penas + "</tbody></table></div></details>";
@@ -641,7 +645,9 @@
       });
       var chaves = {}; Object.keys(est.estilosObj || {}).forEach(function (k) { chaves[k] = 1; }); Object.keys(por).forEach(function (k) { chaves[k] = 1; });
       var lista = Object.keys(chaves).map(function (k) { return { a: "estilosObj", k: k }; });
+      var sg = box.querySelector("[data-eo-grafico]"), gr = sg ? sg.value : "";
       UIx.fecharModal();
+      if (gr && M.padraoGrafico) M.padraoGrafico(gr);
       M.mutar("Estilos de objeto", lista, function () {
         Object.keys(por).forEach(function (ch) {
           /* a linha desenhada é a verdade: o que está lá vira o estilo do projeto; o que está vazio sai */
@@ -761,6 +767,7 @@
     },
     atualizar: function () {
       try { this._pintarEstilo(); } catch (eEs) {}
+      try { if (global.BimVisualUI) global.BimVisualUI.pintar(); } catch (eVz) {}   /* o modelo de vista pronto, ao lado */
       try { if (global.BimVistaCab) global.BimVistaCab.atualizar(); } catch (eCb) {}   /* o quadro de cada vista (escala, recorte, projeção) */
       var d = typeof document !== "undefined" ? document.querySelector(".rv-vistabar") : null; if (!d) return false;
       var M = MV(), self = this, ctx = this.contexto(); this._ctx = ctx;

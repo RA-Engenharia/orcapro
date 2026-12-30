@@ -316,6 +316,7 @@
     },
     armar: function (sub) {
       var b = B(); if (!b || !b.editarArmar) return false;
+      if (global.EscadaAutoUI) global.EscadaAutoUI.soltar();   /* a ferramenta comum não herda o clique da janela Escadas e rampas */
       this.enviar();
       var ok = b.editarArmar(sub);   /* abre o editor se estiver fechado */
       this._sub = sub;
@@ -364,6 +365,7 @@
       if (global.InfTanqueUI) global.InfTanqueUI.registrar(reg, self);   /* INF-TANQUE: Tanque escavado / lago (js/inftanqueui.js) */
       if (global.InfLoteUI) global.InfLoteUI.registrar(reg, self);   /* INF-5: Loteamento (js/inflotesui.js) */
       if (global.BimEstrutUI) global.BimEstrutUI.registrar(reg, self);   /* P9 — GANCHO: Rampa, Escada em U, Treliça (js/bimestrutui.js) */
+      if (global.EscadaAutoUI) global.EscadaAutoUI.registrar(reg, self);   /* ESCADAS E RAMPAS prontas pela norma (js/escautoui.js) */
       if (global.BimP3UI) global.BimP3UI.registrar(reg, self);   /* P3: telhado, bordas, unir telhado e fundação (js/bimp3ui.js) */
       if (global.EsqAutoUI) global.EsqAutoUI.registrar(reg, self);   /* PORTAS E JANELAS AUTOMÁTICAS + auditor de esquadrias (js/esqautoui.js) */
       if (global.MobAutoUI) global.MobAutoUI.registrar(reg, self);   /* MOBILIAR AMBIENTE + auditor de layout (js/mobautoui.js) */

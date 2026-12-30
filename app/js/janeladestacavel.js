@@ -94,7 +94,7 @@
     /* o <html> e o <body> do app (tema escuro, classes) e as folhas de estilo, na ordem */
     try {
       var at = principal.documentElement.attributes;
-      for (var a = 0; a < at.length; a++) { if (at[a].name !== "lang") wd.documentElement.setAttribute(at[a].name, at[a].value); }
+      for (var a = 0; a < at.length; a++) { if (at[a].name !== "lang" && at[a].name.indexOf("data-mk-") !== 0) wd.documentElement.setAttribute(at[a].name, at[a].value); }
       if (principal.body && principal.body.className) wd.body.className = principal.body.className;
       var fontes = principal.head ? principal.head.querySelectorAll('link[rel~="stylesheet"],style') : [];
       for (var f = 0; f < fontes.length; f++) {

@@ -188,6 +188,7 @@
     var R = regraPopulacao(div);
     if (SEM_POP[a.tipoId]) return { p: 0, regra: "não conta (sanitário, escada ou circulação — IT 08 nota E/5.3.4)", fonte: R.fonte };
     if (R.tipo === "area") return { p: a.area / R.m2, regra: "1 pessoa por " + f2(R.m2) + " m²", fonte: R.fonte };
+    if (R.tipo === "dormitorio" && a.salaDorme && a.tipoId === "sala_estar" && /C/.test(txt(R.notas))) return { p: R.porDorm, regra: "sala conta como dormitório: apartamento de até 2 dormitórios (IT 08, nota C)", fonte: R.fonte };
     if (R.tipo === "dormitorio") return { p: (a.tipoId === "dormitorio" || a.tipoId === "suite") ? R.porDorm : 0, regra: R.porDorm + " pessoas por dormitório", fonte: R.fonte };
     return { p: null, regra: "população informada pelo RT (" + R.texto + ")", fonte: R.fonte, pendente: true };
   }
@@ -203,6 +204,16 @@
     return p;
   }
   function larguraRestrita() { return V("in.it08.larguras_e_portas", "corredor_acesso_restrito"); }
+  /* escada: N × 0,55 m, nunca menos que a mínima; exceções da própria IT 08: 0,80 m no acesso restrito (até 20 pessoas, altura até 3,70 m, 5.7.5) e
+     0,90 m até 50 pessoas nos grupos A, B, D, G e J-1 com altura até 6 m (5.7.7.2). `pessoas` = as do pavimento mais cheio que a escada serve (5.4.1.1 b) */
+  function larguraEscada(div, H, pessoas) {
+    var c = capacidade(div), m = larguraMinima(div), n = c && c.escadas ? unidades(pessoas, c.escadas) : null, min = m.valor, f = m.fonte, p;
+    if (!/^H-(2|3)$/.test(div)) {
+      if (pessoas <= 20 + 1e-9 && H <= 3.7 + 1e-9) { min = 0.8; f = "CBMMG IT 08 5.7.5"; }
+      else if (pessoas <= 50 + 1e-9 && H <= 6 + 1e-9 && (/^[ABDG]-/.test(div) || div === "J-1")) { p = param("in.it08.escadas_rampas_guardas", "escada_NE_ate_50_pessoas"); min = Number((/largura\s*([\d,]+)\s*m/.exec(String(p.valor)) || [0, "1.1"])[1].replace(",", ".")); f = p.fonte; }
+    }
+    return { valor: Math.max(min, n ? n * UP().valor : 0), up: n, minimo: min, fonte: f };
+  }
   /* N = P/C arredondado para cima (IT 08 5.4.1); largura = N × 0,55, nunca menos que a mínima */
   function unidades(P, C) { return C > 0 ? Math.ceil(P / C - 1e-9) : null; }
   function portaVao(N) {
@@ -408,7 +419,7 @@
     atividades: atividades, risco: risco, extintor: extintor, usoPublicoPadrao: usoPublicoPadrao, capacidadeMinimaABC: capacidadeMinimaABC, nivelRisco: nivelRisco, pscip: pscip,
     medida: medida, regraPopulacao: regraPopulacao, populacao: populacao, capacidade: capacidade, UP: UP, larguraMinima: larguraMinima,
     larguraRestrita: larguraRestrita, unidades: unidades, portaVao: portaVao, duasFolhasAcima: duasFolhasAcima, distanciaEntreSaidas: distanciaEntreSaidas,
-    distanciaMaxima: distanciaMaxima, tipoEdificacao: tipoEdificacao, saidas: saidas, ILUM: ILUM, SIN: SIN, placaAreaMinima: placaAreaMinima,
+    distanciaMaxima: distanciaMaxima, tipoEdificacao: tipoEdificacao, saidas: saidas, larguraEscada: larguraEscada, ILUM: ILUM, SIN: SIN, placaAreaMinima: placaAreaMinima,
     EXT: EXT, ESC: ESC, rampaMaxima: rampaMaxima, classificar: classificar, ACS: ACS, acsObrigatoria: acsObrigatoria, param: param, tab: tab
   };
   global.IncRegras = IncRegras;

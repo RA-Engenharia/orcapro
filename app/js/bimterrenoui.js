@@ -582,8 +582,11 @@
       });
       tr.divisas.forEach(function (dv) {
         if (!dv.ok) return;
-        var tx = arr(dv.segmentos).map(function (g, i) { var a = dv.contorno[i], b = dv.contorno[(i + 1) % dv.contorno.length]; return [(a.x + b.x) / 2, (a.z + b.z) / 2, g.rumo + " " + n2(g.distancia) + " m"]; });
-        tx.push([dv.contorno[0].x, dv.contorno[0].z, "LOTE " + n2(dv.area) + " m²"]);
+        var mx = 0, mz = 0; dv.contorno.forEach(function (q) { mx += q.x / dv.contorno.length; mz += q.z / dv.contorno.length; });
+        /* a direção do lado e para onde fica o lado de fora do lote: o rumo acompanha a linha de divisa, por fora */
+        function lado(a, b) { var ux = b.x - a.x, uy = b.z - a.z, L = Math.sqrt(ux * ux + uy * uy) || 1, nx = -uy / L, ny = ux / L; if ((mx - a.x) * nx + (mz - a.z) * ny > 0) { nx = -nx; ny = -ny; } return { ux: ux / L, uy: uy / L, nx: nx, ny: ny }; }
+        var tx = arr(dv.segmentos).map(function (g, i) { var a = dv.contorno[i], b = dv.contorno[(i + 1) % dv.contorno.length]; return [(a.x + b.x) / 2, (a.z + b.z) / 2, g.rumo + " " + n2(g.distancia) + " m", lado(a, b)]; });
+        tx.push([dv.contorno[0].x, dv.contorno[0].z, "LOTE " + n2(dv.area) + " m²", { canto: true, nx: mx >= dv.contorno[0].x ? 1 : -1, ny: mz >= dv.contorno[0].z ? 1 : -1 }]);
         out.push({ id: "p11-divisa-" + dv.id, seg: laco(dv.contorno), tx: tx });
       });
       /* a seta do norte verdadeiro (perto do canto do terreno) */
@@ -594,7 +597,7 @@
         /* o norte verdadeiro na planta: (−sen θ, −cos θ) em (x, z) (z da cena aponta para o sul) */
         var dx = -Math.sin(an), dz = -Math.cos(an), p = [c[0] + dx * Lg, c[1] + dz * Lg], q = [c[0] - dx * Lg * 0.4, c[1] - dz * Lg * 0.4];
         var lx = -dz, lz = dx, w = 0.6;
-        out.push({ id: "p11-norte", seg: [q[0], q[1], p[0], p[1], p[0], p[1], c[0] + lx * w, c[1] + lz * w, p[0], p[1], c[0] - lx * w, c[1] - lz * w], tx: [[p[0] + dx * 0.8, p[1] + dz * 0.8, "N"]] });
+        out.push({ id: "p11-norte", norte: { dx: dx, dz: dz }, seg: [q[0], q[1], p[0], p[1], p[0], p[1], c[0] + lx * w, c[1] + lz * w, p[0], p[1], c[0] - lx * w, c[1] - lz * w], tx: [[p[0] + dx * 0.8, p[1] + dz * 0.8, "N"]] });
       }
       /* INF-3: eixos (estacas a cada 20 m, curvas, pontos notáveis) e a borda da pista */
       if (global.InfCercaUI) out = out.concat(global.InfCercaUI.anotarPlanta());

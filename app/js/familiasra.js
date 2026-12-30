@@ -1212,6 +1212,9 @@
        e para a migração avaliar. `lista()` traz TODAS (é a biblioteca-REGISTRO que o visor usa); `listaMenu()` traz só o que o menu mostra. */
     lista: function (todas) { return JSON.parse(JSON.stringify(LISTA.filter(function (f) { return visivel(f, todas); }))); },
     listaMenu: function (todas) { return JSON.parse(JSON.stringify(LISTA.filter(function (f) { return visivel(f, todas) && !f.oculta; }))); },
+    /* ⚠ LISO (29/12/2026): só o nome e a categoria, sem copiar a família. O obter() devolve uma CÓPIA inteira (sólidos, parâmetros, tipos), e quem só queria a categoria de cada
+       peça da casa pagava por centenas de cópias a cada edição (~130 ms por Delete no projeto de exemplo). null = o obter() também devolveria null. */
+    resumo: function (id, todas) { for (var i = 0; i < LISTA.length; i++) if (LISTA[i].id === id && visivel(LISTA[i], todas)) return { nome: LISTA[i].nome, categoria: LISTA[i].categoria }; return null; },
     obter: function (id, todas) { for (var i = 0; i < LISTA.length; i++) if (LISTA[i].id === id && visivel(LISTA[i], todas)) return JSON.parse(JSON.stringify(LISTA[i])); return null; }
   };
   global.FamiliasRA = FamiliasRA;

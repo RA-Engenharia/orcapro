@@ -112,6 +112,8 @@
   <script src="js/carregar.js"></script>
   <!-- qual cara o núcleo veste (OrçaPRO ou CPLPRO): logo depois do config/util, antes de perfis e app -->
   <script src="js/produto.js"></script>
+  <!-- marcas data-mk-* que o CSS lê no lugar de :has() no topo da página (era o estilo da página inteira a cada movimento do mouse) -->
+  <script src="js/marcascss.js"></script>
   <!-- ⚠ ANTES do store.js: a migração do financeiro (v1→v2) converte o valor
        para centavos e precisa do Dinheiro já definido. Ele não depende de
        ninguém — só usa Util.num, resolvido na hora da chamada.
@@ -439,6 +441,9 @@
   <script src="js/folhacota.js"></script>   <!-- FOLHA MANUAL: cota (linear, alinhada, cadeia) e chamada com várias setas (motor puro) -->
   <script src="js/folhabiblioteca.js"></script>   <!-- FOLHA MANUAL: detalhes típicos, símbolos hidráulicos e blocos próprios -->
   <script src="js/folhaquadro.js"></script>   <!-- FOLHA MANUAL: tabela na folha (livre, Excel e quantitativos do modelo) -->
+  <script src="js/folhanormadados.js"></script>   <!-- FOLHA NAS NORMAS NOVAS: os números, com fonte e nível -->
+  <script src="js/folhaletra.js"></script>   <!-- letra mínima de 2,5 mm dentro do desenho, só na norma nova -->
+  <script src="js/folhanorma.js"></script>   <!-- FOLHA NAS NORMAS NOVAS: margens, dobras, malha, carimbo de 180 mm e assinatura (motor puro) -->
   <script src="js/prancha.js"></script>
   <script src="js/qibcarimbo.js"></script>   <!-- carimbo do escritório lido da folha do QiBuilder; a prancha.js usa quando gravado na empresa -->
   <script src="js/pranchaui.js"></script>
@@ -529,6 +534,7 @@
   <!-- B2: motor puro do modelador (eixos, parede por tipo, laje por contorno, perfis, escada, guarda-corpo) — js/bimarq.js -->
   <!-- catálogo de perfis de aço (AISC v15.0) — gerado por tools/gerar-perfisaco.js -->
   <script src="js/perfisaco.js"></script>
+  <script src="js/escadaformas.js"></script>   <!-- geometria das escadas (patamar, três lances, leque, caracol, helicoidal), vão na laje -->
   <script src="js/bimarq.js"></script>
   <!-- CURVA: o painel Desenhar (formas: retângulo, polígono, círculo, arcos — motor puro) e a parede curva / aresta em arco (motor puro, ganchos CURVA no bimarq/bimedit/bimambiente/ifcsaida) -->
   <script src="js/bimdesenho.js"></script>
@@ -1218,16 +1224,21 @@
   <!-- a qualidade do 3D segue a máquina + não desenhar 60×/s parado (js/bim.js, criarRenderer e tick) -->
   <script src="js/bimdesempenho.js"></script>
   <script src="js/bimpenaszoom.js"></script>
+  <script src="js/bimgrafico.js"></script>   <!-- PADRÃO GRÁFICO (29/12/2026): cor por importância, parede cinza limpa e a volta ao "tudo preto"; motor puro, antes do bimmodelovista e do bim2dui -->
   <script src="js/bim2dui.js"></script>
   <!-- P6: vista como objeto — modelo de vista, V/G, estilos de objeto RA, vistas novas no Navegador (só com a prévia do modelador) -->
   <script src="js/bimvg3d.js"></script>   <!-- V/G NA VISTA 3D (02/12/2026): o motor puro (categoria do V/G de uma peça, tabela de equivalência com o 3D, cor/meio-tom/opacidade finais); aplicado em js/bim.js, guardado em js/bimmodelovista.js, tela em js/bimvistasui.js -->
   <script src="js/bimvistasmotor.js"></script>   <!-- frente C (01/12/2026): o motor puro da gerência de vistas (duplicar em 3 modos, excluir com regras, modelos, estilos de objeto, fase por vista) -->
   <script src="js/bimvistasdisc.js"></script>   <!-- PLANTAS POR DISCIPLINA (02/12/2026): os presets de cada nível e a folha Construir e Demolir (motor puro; antes do bimmodelovista) -->
+  <script src="js/bimvisual.js"></script>   <!-- MODELOS DE VISTA PRONTOS (29/12/2026): cada visual com nome (humanizado, técnico em cinza...) muda planta, corte, fachada, 3D e folha; a ficha de cada um é só dado -->
+  <script src="js/bimvisualinst.js"></script>   <!-- os modelos de vista prontos de hidrossanitário e de elétrica: cor, pena e traço de cada sistema, na vista e na folha gerada -->
+  <script src="js/bimvisualfundo.js"></script>   <!-- a cor, o vidro e a sombra que vão por baixo das linhas da vista -->
   <script src="js/bimestilovista.js"></script>   <!-- ESTILO DA VISTA (20/12/2026): o seletor da barra de baixo — modelo de vista, disciplina, V/G e o jeito de desenhar (caderno executivo); motor puro, antes do bimmodelovista -->
   <script src="js/detalhecorte.js"></script>   <!-- DETALHE por retângulo na planta (motor puro; antes do bimmodelovista) -->
   <script src="js/detalheiso.js"></script>   <!-- DETALHE ISOMÉTRICO livre: giro, sistemas, corte de parede e anotações (motor puro) -->
   <script src="js/detalheisoui.js"></script>   <!-- DETALHE ISOMÉTRICO livre: criar, plano por vista e anotações automáticas -->
   <script src="js/bimmodelovista.js"></script>
+  <script src="js/bimvisualui.js"></script>   <!-- a galeria dos modelos de vista prontos, o seletor da barra de status e o 3D -->
   <script src="js/bimvistasui.js"></script>   <!-- frente C: a tela — menu do Navegador, V/G completo, editor de modelos de vista, estilos de objeto e a barra de baixo sensível à vista -->
   <script src="js/bimvistacab.js"></script>   <!-- O QUADRO DE CADA VISTA lado a lado (23/12/2026): cabeçalho com o nome, escala e controles por vista, distribuição sem vão -->
   <!-- FOTO DE CATÁLOGO das famílias (27/12/2026): origem de cada foto e a regra "só no produto dela" (img/fam-fotos) -->
@@ -1635,13 +1646,23 @@
   <script src="js/elemobiliario.js"></script>
   <script src="js/eleaparelhos.js"></script>
   <!-- INCÊNDIO (CBMMG) E ACESSIBILIDADE (NBR 9050) (21/10/2026): dados da pesquisa (gerado por tools/gerar-incdados.js), regras com fonte, rede de caminhamento, lançador, auditores e a tela -->
+  <script src="js/incsimbolos.js"></script>   <!-- símbolos do Bombeiro: planta (IT 03, Anexo D) e placas (IT 15) -->
+  <script src="js/familiasincsis.js"></script>   <!-- famílias de incêndio que faltavam: todas as placas da IT 15, hidrante, alarme, detecção, GLP -->
+  <script src="js/familiasacs.js"></script>   <!-- famílias de acessibilidade: cadeira de rodas, alarme, banco, placas, piso tátil, vaga, plataforma -->
   <script src="js/incdados.js"></script>
   <script src="js/incregras.js"></script>
   <script src="js/incgeo.js"></script>
   <script src="js/incauto.js"></script>
+  <script src="js/incalarme.js"></script>
   <script src="js/incauditor.js"></script>
   <script src="js/acsauditor.js"></script>
+  <script src="js/familiasexaust.js"></script>   <!-- exaustor de banheiro: parede, forro, em linha, com luminária, veneziana, terminal e grelha de porta -->
+  <script src="js/exaustauto.js"></script>   <!-- banheiro sem janela: vazão, aparelho e o caminho do duto sem furar viga -->
+  <script src="js/acsbanheiro.js"></script>   <!-- banheiro acessível: acha onde cabe cada peça pela NBR 9050 -->
   <script src="js/incacsui.js"></script>
+  <script src="js/escauto.js"></script>   <!-- escadas e rampas colocadas pelo programa -->
+  <script src="js/exaustui.js"></script>   <!-- … a tela do exaustor e o lançamento sozinho -->
+  <script src="js/escautoui.js"></script>   <!-- … a tela -->
 
   <!-- PRÉ-LANÇAR ESTRUTURA DE CONCRETO (21/10/2026): critérios com fonte (gerado de dados-fonte/concreto), o lançador, o auditor e a tela — PRÉ-DIMENSIONAMENTO, A CALCULAR -->
   <script src="js/concdados.js"></script>
@@ -1833,6 +1854,7 @@
   <script src="js/mobautoui.js"></script>
   <script src="js/arqindices.js"></script>   <!-- … índices urbanísticos: ocupação, permeabilidade, aproveitamento × limites do município -->
   <script src="js/arqestilo.js"></script>   <!-- … o estilo do padrão arquitetura_interiores (penas, fonte, cota, título) -->
+  <script src="js/arqvista.js"></script>   <!-- … a vista real do modelo (planta, corte e fachada) em mm de papel, para a folha -->
   <script src="js/arqdesenho.js"></script>   <!-- … primitivas de desenho e a conferência de sobreposição -->
   <script src="js/arqplantas.js"></script>   <!-- … situação, plantas, cobertura, forro, paginação, humanizada -->
   <script src="js/arqcortes.js"></script>   <!-- … cortes e fachadas -->
@@ -1843,6 +1865,22 @@
   <script src="js/arqcad.js"></script>   <!-- … o ARQUIVO CAD ÚNICO (DXF com layouts + CTB) das pranchas -->
   <script src="js/arqdiagrama.js"></script>   <!-- … o motor de diagramação: blocos em folhas (menos folhas, menos branco) -->
   <script src="js/arqpranchas.js"></script>   <!-- … o gerador da série ARQ-01…11 (PDF/DXF) -->
+  <script src="js/legalmundados.js"></script>   <!-- … perfis de prefeitura: selo, escalas, documentos (só dados) -->
+  <script src="js/legalmun.js"></script>   <!-- … projeto legal no padrão da prefeitura -->
+  <script src="js/legalmunui.js"></script>   <!-- … os campos da prefeitura na tela das pranchas -->
+  <script src="js/pscipdados.js"></script>   <!-- … folhas do Corpo de Bombeiros: perfis por estado (só dados) -->
+  <script src="js/escadaplanta.js"></script>   <!-- … escada e rampa desenhadas em planta -->
+  <script src="js/pscipdetalhes.js"></script>   <!-- … detalhes de instalação das peças de incêndio -->
+  <script src="js/pscip.js"></script>   <!-- … folhas do Corpo de Bombeiros (IT 03) -->
+  <script src="js/incestados.js"></script>   <!-- … o que já foi lido do Corpo de Bombeiros de cada estado, com a fonte -->
+  <script src="js/pscipui.js"></script>   <!-- … os campos do Bombeiro na tela das pranchas -->
+  <script src="js/acsrota.js"></script>   <!-- … a cadeira de rodas anda pela planta: rota acessível, apertos e giros -->
+  <script src="js/acsfolhas.js"></script>   <!-- … folhas do projeto de acessibilidade -->
+  <script src="js/acsfolhasui.js"></script>   <!-- … os campos da acessibilidade na tela das pranchas -->
+  <script src="js/projlegal.js"></script>   <!-- PROJETO LEGAL E SEGURANÇA (29/12/2026): a conferência única dos 4 cartões -->
+  <script src="js/projlegalui.js"></script>   <!-- … o painel: conferir, corrigir, mostrar no 3D e gerar tudo -->
+  <script src="js/escfolhas.js"></script>   <!-- … folhas de escadas e rampas: plantas, cortes da peça real, guarda-corpo, quantitativo -->
+  <script src="js/escfolhasui.js"></script>   <!-- … os campos das escadas na tela das pranchas -->
   <script src="js/arqdetalhes.js"></script>   <!-- … planta e corte de sacada, casa do gás, lareira e churrasqueira (geometria do modelo) -->
   <script src="js/arqcadcarimbo.js"></script>   <!-- … o CARIMBO em faixa do caderno executivo (rodapé de toda folha) -->
   <script src="js/arqcadplantas.js"></script>   <!-- … as folhas de PLANTA do caderno executivo (construtiva, construir e demolir, piso, instalações) e a página inicial -->

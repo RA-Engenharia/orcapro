@@ -50,9 +50,12 @@
   var DIM_PADRAO = { porta: { largura: 0.8, altura: 2.1, peitoril: 0 }, janela: { largura: 1.2, altura: 1.0, peitoril: 1.1 } };
 
   /* a categoria da família: o registro da casa, ou o id (ra-porta-*, ra-janela-*…) */
+  function fichaFam(famId) {
+    var reg = FR();
+    try { return reg && reg.resumo ? reg.resumo(famId) : (reg && reg.obter ? reg.obter(famId) : null); } catch (e) { return null; }
+  }
   function categoriaFam(famId) {
-    var f = null, reg = FR();
-    try { f = reg && reg.obter ? reg.obter(famId) : null; } catch (e) { f = null; }
+    var f = fichaFam(famId);
     var c = f && f.categoria ? txt(f.categoria) : "";
     if (c) return c;
     var id = txt(famId).toLowerCase();
@@ -80,8 +83,7 @@
     return L ? L.charAt(0).toUpperCase() + L.slice(1) : txt(famId);
   }
   function nomeFam(famId, av) {
-    var f = null, reg = FR(), nm;
-    try { f = reg && reg.obter ? reg.obter(famId) : null; } catch (e) { f = null; }
+    var f = fichaFam(famId), nm;
     nm = f && f.nome ? txt(f.nome) : (av && av.nome ? txt(av.nome) : txt(famId));
     return !nm || nm === txt(famId) || parecId(nm) ? nomeLegivelFam(famId) : nm;
   }
@@ -182,8 +184,12 @@
     return k;
   }
   function pavDaLuminaria(pavs, ambs, x, z, y, alt) {
+    var G = GEO(), melhor = null, piso = null;
+    /* ⚠ o y da luminária pode ser a altura dela (teto) ou o PISO do ambiente, com a altura no parâmetro. Descontar a altura de quem já está no piso punha a luz do quarto do 1º pavimento
+       (y = 3,20; altura 2,80) na planta de forro do térreo, em cima das de lá, e a do 1º pavimento saía sem nenhuma (29/12/2026) */
+    arr(ambs).forEach(function (a) { if (a && a.pts && Math.abs(num(a.base, 0) - y) < 0.3 && G.pontoEmPol([x, z], a.pts) && (piso == null || Math.abs(num(a.base, 0) - y) < Math.abs(piso - y))) piso = num(a.base, 0); });
+    if (piso != null) return pavDe(pavs, piso + 0.05);
     if (alt != null && isFinite(alt)) return pavDe(pavs, y - alt);
-    var G = GEO(), melhor = null;
     arr(ambs).forEach(function (a) {
       if (!a || !a.pts || !G.pontoEmPol([x, z], a.pts)) return;
       var teto = num(a.base, 0) + num(a.pe, 0);

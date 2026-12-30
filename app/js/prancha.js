@@ -21,7 +21,11 @@
   /* FORMATO LIVRE (folha manual): "P1189x594" = largura × altura em mm — o alongado e o personalizado. O limite é só o de um
      papel que se consiga imprimir (150 a 5000 mm por lado); o carimbo e as margens continuam os do modelo. */
   var LADO_MIN = 150, LADO_MAX = 5000;
-  var FORMATOS_LIVRES = [['P1189x594', 'Alongado 1189 × 594 (altura do A1)'], ['P1682x594', 'Alongado 1682 × 594 (altura do A1)'], ['P841x420', 'Alongado 841 × 420 (altura do A2)'], ['P594x297', 'Alongado 594 × 297 (altura do A3)']];
+  var FORMATOS_LIVRES = [['P1189x594', 'Alongado 1189 × 594 (altura do A1)'], ['P1682x594', 'Alongado 1682 × 594 (altura do A1)'], ['P1189x420', 'Alongado 1189 × 420 (altura do A2)'], ['P841x420', 'Alongado 841 × 420 (altura do A2)'],
+    ['P1189x297', 'Alongado 1189 × 297 (altura do A3)'], ['P841x297', 'Alongado 841 × 297 (altura do A3)'], ['P594x297', 'Alongado 594 × 297 (altura do A3)']];
+  /* A FOLHA NAS NORMAS NOVAS (28/12/2026): margens, dobras, malha e carimbo de 180 mm em js/folhanorma.js. Só vale no conjunto que tem o campo `norma`;
+     ⚠ sem ele a geometria é a de sempre, ao milímetro: é o que faz o projeto antigo abrir igual */
+  function FN() { return global.FolhaNorma || (typeof require === 'function' ? (function () { try { return require('./folhanorma.js'); } catch (e) { return null; } })() : null); }
 
   function txt(v) { return v == null ? '' : String(v); }
   function num(v, d) { var n = +v; return isFinite(n) ? n : d; }
@@ -48,7 +52,14 @@
   }
   /* a coluna da direita: 205 mm no A1 (a do calculista), proporcional nos outros.
      modelo = o MODELO DE CARIMBO da prancha ('RA' tem a geometria própria, abaixo) */
-  function geometria(formato, orientacao, modelo, margens) {
+  function geometria(formato, orientacao, modelo, margens, norma) {
+    var fn = norma ? FN() : null, nn = fn ? fn.normalizar(norma) : null;
+    if (nn && nn.ativa) {
+      var tcN = modelo === 'RA' && orientacao !== 'retrato' ? carimboConta() : null, pN = papel(formato, orientacao), mN = margensNorm(margens) || {}, dN = fn.dados().margens;
+      /* o carimbo que o escritório trouxe continua o dele: a norma só muda a margem e o que vai nela */
+      if (tcN) return fn.decorar(QC().geometria(tcN, pN, mN.esquerda !== undefined ? mN.esquerda : dN.esquerda, mN.demais !== undefined ? mN.demais : dN.demais), nn);
+      return fn.geometria({ papel: pN, modelo: modelo, margens: mN, norma: nn });
+    }
     if (modelo === 'RA') return geometriaRA(formato, orientacao, margens);
     var p = papel(formato, orientacao), mg = margensNorm(margens) || {};
     var MARG_E = mg.esquerda !== undefined ? mg.esquerda : 25, MARG = mg.demais !== undefined ? mg.demais : 10;
@@ -131,7 +142,7 @@
              orientacao: (folha.orientacao === 'retrato' || folha.orientacao === 'paisagem') ? folha.orientacao : (pr.orientacao === 'retrato' ? 'retrato' : 'paisagem') };
   }
   /* a geometria da prancha (com o modelo de carimbo dela); com `folha`, a do papel DELA */
-  function geometriaDe(pr, folha) { pr = pr || {}; var fo = formatoDaFolha(pr, folha); return geometria(fo.formato, fo.orientacao, modeloCarimbo(pr), pr.margens); }
+  function geometriaDe(pr, folha) { pr = pr || {}; var fo = formatoDaFolha(pr, folha); return geometria(fo.formato, fo.orientacao, modeloCarimbo(pr), pr.margens, pr.norma); }
 
   /* P8: 'viewport' = a vista 2D EM ESCALA (vetor do js/desenho2d.js) */
   var TIPOS_BLOCO = ['vista', 'imagem', 'texto', 'tabela', 'viewport', 'desenho'];
@@ -267,6 +278,7 @@
     };
     if (pdfCam) res0.pdfCamadas = pdfCam;
     var mgs = margensNorm(pr.margens); if (mgs) res0.margens = mgs;   /* só entra quando a pessoa mudou */
+    var nrm = pr.norma && FN() ? FN().normalizar(pr.norma) : null; if (nrm) res0.norma = nrm;   /* só entra quando existe: ⚠ nunca ligar aqui, o registro antigo mudaria de desenho ao ser salvo */
     var cl = camposLivres(c); if (cl.length) res0.carimbo.campos = cl;   /* #CAMPO LIVRE: só entra no registro quando existe (prancha antiga normaliza igual) */
     return res0;
   }
@@ -277,19 +289,26 @@
   function trocarPapelFolha(pr, folha, o) {
     pr = normalizar(pr); o = o || {};
     var ant = formatoDaFolha(pr, folha);
-    var F = formatoValido(o.formato) ? o.formato : ant.formato, O = (o.orientacao === 'retrato' || o.orientacao === 'paisagem') ? o.orientacao : ant.orientacao;
+    var F = formatoValido(o.formato) ? o.formato : ant.formato, pediu = o.orientacao === 'retrato' || o.orientacao === 'paisagem', O = pediu ? o.orientacao : ant.orientacao;
+    /* na norma nova o A4 nasce em pé; saindo do A4, a folha volta a ficar como o conjunto */
+    if (!pediu && F !== ant.formato && FN() && FN().ativa(pr)) O = F === 'A4' ? 'retrato' : ant.formato === 'A4' ? pr.orientacao : O;
     if (F === ant.formato && O === ant.orientacao) return { ok: true, folha: folha, mudou: false, fora: [], de: ant, para: ant };
     var f = JSON.parse(JSON.stringify(folha));
     if (F !== pr.formato) f.formato = F; else delete f.formato;
     if (O !== pr.orientacao) f.orientacao = O; else delete f.orientacao;
-    var a = geometriaDe(pr, f).area, fora = [];
+    var a = geometriaDe(pr, f).area, fora = encaixarBlocos(f, a);
+    return { ok: true, folha: f, mudou: true, fora: fora, area: a, de: ant, para: { formato: F, orientacao: O } };
+  }
+  /* cada bloco que cabe na área fica onde está; o que passa da borda é puxado para dentro; o maior que a área fica preso no canto e volta na lista */
+  function encaixarBlocos(f, a) {
+    var fora = [];
     arr(f.blocos).forEach(function (b, ix) {
       var hTit = b.tipo === 'viewport' && b.mostrarTitulo !== false ? TITULO_VISTA_H : 0, hh = b.h + hTit;
       if (b.w > a.w + 0.5 || hh > a.h + 0.5) {   /* não cabe nem sozinho: preso no canto, avisado */
         b.x = a.x; b.y = a.y; fora.push({ ix: ix, tipo: b.tipo, titulo: txt(b.tituloVista || b.titulo || (b.linhas && b.linhas[0]) || b.tipo) });
       } else { b.x = Math.max(a.x, Math.min(b.x, a.x + a.w - b.w)); b.y = Math.max(a.y, Math.min(b.y, a.y + a.h - hh)); }
     });
-    return { ok: true, folha: f, mudou: true, fora: fora, area: a, de: ant, para: { formato: F, orientacao: O } };
+    return fora;
   }
 
   /* =====================================================================
@@ -327,6 +346,7 @@
     novas.forEach(function (f) { f.blocos = arr(f.blocos); f.gerTit = txt(f.conteudo); });
     if (!ant) return { reg: reg, avisos: avisos };
     if (ant.margens && !reg.margens) reg.margens = ant.margens;   /* a margem que a pessoa pôs no conjunto não se perde ao gerar de novo */
+    if (ant.norma) reg.norma = ant.norma; else delete reg.norma;   /* idem a norma da folha: gerar de novo não liga nem desliga */
     var velhas = arr(ant.folhas), geradas = velhas.filter(ehGerada), guardadas = velhas.filter(function (f) { return f && f.guardada; });
     var par = [], usada = [], outroNome = [];   /* par[i da nova] = [antigas]; usada[i da antiga]; outroNome = casadas pelo pavimento */
     function livre(f) { return usada.indexOf(velhas.indexOf(f)) < 0; }
@@ -491,7 +511,7 @@
   function deVistas(o) {
     o = o || {};
     var formato = formatoValido(o.formato) ? o.formato : 'A1', orient = o.orientacao === 'retrato' ? 'retrato' : 'paisagem';
-    var g = geometria(formato, orient, o.carimbo && o.carimbo.modelo === 'RA' ? 'RA' : 'simples'), vs = arr(o.vistas), porFolha = Math.max(1, num(o.porFolha, formato === 'A1' || formato === 'A0' ? 6 : (formato === 'A2' ? 4 : 2)));
+    var g = geometria(formato, orient, o.carimbo && o.carimbo.modelo === 'RA' ? 'RA' : 'simples', null, o.norma), vs = arr(o.vistas), porFolha = Math.max(1, num(o.porFolha, formato === 'A1' || formato === 'A0' ? 6 : (formato === 'A2' ? 4 : 2)));
     var folhas = [];
     for (var i = 0; i < vs.length; i += porFolha) {
       var parte = vs.slice(i, i + porFolha), celulas = grade(parte.length, g.area, { titulo: 12 });
@@ -500,7 +520,7 @@
         return { tipo: 'vista', vistaId: txt(v.id), origemVista: txt(v.origemId), x: cl.x, y: cl.y, w: cl.w, h: cl.h, titulo: txt(v.nome), subtitulo: txt(v.descricao) };
       }) });
     }
-    return normalizar({ nome: o.nome, formato: formato, orientacao: orient, carimbo: o.carimbo, coluna: o.coluna, folhas: folhas, origem: 'vistas' });
+    return normalizar({ nome: o.nome, formato: formato, orientacao: orient, carimbo: o.carimbo, coluna: o.coluna, folhas: folhas, origem: 'vistas', norma: o.norma });
   }
 
   /* =====================================================================
@@ -509,7 +529,7 @@
    * — inventário de parâmetros, elementos.prancha)
    * ===================================================================== */
 
-  /* penas de PAPEL (mm, NBR 8403) por jogo da vista: as mesmas no PDF e no DXF
+  /* penas de PAPEL (mm, na série da NBR 16861:2020, que substituiu a NBR 8403) por jogo da vista: as mesmas no PDF e no DXF
      (js/bimdxf.js lê daqui; o teste confere a cópia dele) */
   var PENAS_PAPEL = {
     fina:   { corte: 0.35, vista: 0.13, cota: 0.13, marca: 0.13 },
@@ -787,6 +807,7 @@
     return w / 1000 * (h / ALT_MAIUSCULA) * (negrito ? 1.08 : 1);
   }
   function cabe(s, h, wmax, negrito) { var w = largTexto(s, h, negrito); return (wmax > 0 && w > wmax) ? Math.max(0.5, Math.floor(h * wmax / w * 100) / 100) : h; }
+  function nomeDoRt(pr, empresa) { var c = (pr && pr.carimbo) || {}, E = empresa || {}; return juntar([tituloCurto(c.titulo || E.titulo), c.responsavel || E.responsavel], ' '); }
   function carimboRA(pr, folha, projeto, empresa, geo, opts) {
     opts = opts || {};
     var g = geo || geometriaDe(pr, folha), car = g.carimbo, k = car.k || car.w / CARIMBO_RA.w, H0 = CARIMBO_RA.h, W0 = CARIMBO_RA.w;
@@ -796,6 +817,11 @@
       dc.pavimento = txt(cc.pavimento || (folha && folha.pavimento) || '');
       dc.projeto = txt(cc.projeto || (pr && pr.disciplina) || '');
       return QC().desenhar(tc, dc, car);
+    }
+    if (g.norma && FN()) {   /* norma nova: os carimbos de letra legível (o cheio; no A3 e no A4, o compacto, que não encolhe) */
+      var cv = mapaCampos((pr && pr.carimbo) || {}), acha = function (l) { for (var q = 0; q < l.length; q++) if (cv[l[q]]) return cv[l[q]]; return ''; };
+      return FN().carimbo({ compacto: g.compacto, d: dadosCarimbo(pr, folha, projeto, empresa), car: car, logos: opts.logos, cabe: cabe, largTexto: largTexto, qr: !!FN().qrDaFolha(g, empresa), nomeRt: nomeDoRt(pr, empresa),
+        campos: { art: acha(['art', 'rrt', 'art_rrt', 'trt']), fase: acha(['fase', 'etapa']), disciplina: acha(['disciplina']) || txt(pr && pr.carimbo && pr.carimbo.projeto) } });
     }
     var d = dadosCarimbo(pr, folha, projeto, empresa), out = { x: car.x, y: car.y, w: car.w, h: car.h, k: k, retangulos: [], linhas: [], textos: [], logos: [], zonas: [], dados: d };
     function X(x) { return r2(x * k); }
@@ -1225,7 +1251,7 @@
     listaFolhas: listaFolhas, listaVistas: listaVistas, tabelaRevisoes: tabelaRevisoes, blocoDeLista: blocoDeLista,
     /* modelo de carimbo RA e o Gerar pranchas (09/10/2026) */
     CARIMBO_RA: CARIMBO_RA, MODELOS_CARIMBO: MODELOS_CARIMBO, carimboConta: carimboConta, usarCarimboConta: usarCarimboConta, CAMADAS_CARIMBO_RA: CAMADAS_CARIMBO_RA, ALT_MAIUSCULA: ALT_MAIUSCULA, ESCALAS_FOLHA: ESCALAS_FOLHA,
-    girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, autotexto: autotexto, chaveCampo: chaveCampo, camposLivres: camposLivres,
+    girarViewport: girarViewport, moverFolhaNoConjunto: moverFolhaNoConjunto, tamanhoViewportGirado: tamanhoViewportGirado, centralizarBloco: centralizarBloco, desfazerGiro: desfazerGiro, modeloCarimbo: modeloCarimbo, geometriaDe: geometriaDe, formatoDaFolha: formatoDaFolha, trocarPapelFolha: trocarPapelFolha, encaixarBlocos: encaixarBlocos, dadosCarimbo: dadosCarimbo, carimboRA: carimboRA, autotexto: autotexto, chaveCampo: chaveCampo, camposLivres: camposLivres,
     lerCamposTexto: lerCamposTexto, camposTexto: camposTexto, carimboResolvido: carimboResolvido, tituloCurto: tituloCurto, fmtRegistro: fmtRegistro, cabe: cabe, largTexto: largTexto,
     escolherEscala: escolherEscala, empacotar: empacotar, gerarJogo: gerarJogo, gerarJogoAuto: gerarJogoAuto,
     manterDesenho: manterDesenho, textoAvisosDesenho: textoAvisosDesenho, idsUnicos: idsUnicos };

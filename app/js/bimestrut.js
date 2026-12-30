@@ -377,11 +377,14 @@
     o = o || {};
     H = num(H, 0);
     var i = num(o.inclinacao, 8.33), W = num(o.largura, 1.20), Pt = num(o.patamar, 1.50), avisos = [], conferir = [];
-    if (!(H >= 0.05 && H <= 6)) return { ok: false, motivo: "Desnível da rampa entre 0,05 e 6 m." };
+    if (!(H >= 0.02 && H <= 6)) return { ok: false, motivo: "Desnível da rampa entre 0,02 e 6 m." };
     if (!(i >= 0.5)) return { ok: false, motivo: "Inclinação mínima de 0,5 %." };
     var fx = null; for (var k = 0; k < NBR9050.faixas.length; k++) if (i <= NBR9050.faixas[k].iMax + 1e-9) { fx = NBR9050.faixas[k]; break; }
+    /* REFORMA (NBR 9050 6.6.2.1, tabela 5): só quando a pessoa diz que é reforma. Acima de 8,33 % até 10 %: 0,20 m por segmento, 4 no máximo; até 12,5 %: 0,075 m, 1 só */
+    if (!fx && o.reforma) { fx = i <= 10 + 1e-9 ? { iMax: 10, hMax: 0.20, rotulo: "reforma, de 8,33 % a 10 %", segMax: 4 } : (i <= 12.5 + 1e-9 ? { iMax: 12.5, hMax: 0.075, rotulo: "reforma, de 10 % a 12,5 %", segMax: 1 } : null); }
     if (!fx) return { ok: false, motivo: "Inclinação de " + String(i).replace(".", ",") + " % passa de 8,33 % (1:12): a NBR 9050 não admite rampa nova acima disso (reforma: conferir a exceção na norma)." };
-    var s = i / 100, nseg = Math.max(1, Math.ceil(H / fx.hMax - 1e-9)), h = H / nseg, Ls = h / s;
+    var s = i / 100, nseg = Math.max(1, Math.round(num(o.segmentosMin, 1)), Math.ceil(H / fx.hMax - 1e-9)), h = H / nseg, Ls = h / s;
+    if (fx.segMax && nseg > fx.segMax) return { ok: false, motivo: "Na reforma, " + fx.rotulo.replace("reforma, ", "") + " vence no máximo " + cm(fx.hMax * fx.segMax) + " cm; aqui são " + cm(H) + " cm. Use inclinação menor." };
     /* patamar a cada 50 m de percurso: segmento mais comprido que isso é partido */
     while (Ls > NBR9050.percursoMax + 1e-9 && nseg < 200) { nseg++; h = H / nseg; Ls = h / s; }
     if (W < NBR9050.larguraMin - 1e-9) avisos.push("Largura de " + cm(W) + " cm abaixo da mínima admissível de " + cm(NBR9050.larguraMin) + " cm (NBR 9050 — conferir).");
@@ -408,9 +411,9 @@
     if (!fin(Number(par.x)) || !fin(Number(par.z)) || !fin(Number(par.ang))) return null;
     var W = num(par.largura, 1.20), t = num(par.espessura, 0.12), base = num(par.base, 0), H = num(par.desnivel, 0);
     if (!(W >= 0.8 && W <= 6) || !(t >= 0.06 && t <= 0.4)) return null;
-    var calc = rampaCalc(H, { inclinacao: par.inclinacao, largura: W, patamar: par.patamar });
+    var calc = rampaCalc(H, { inclinacao: par.inclinacao, largura: W, patamar: par.patamar, reforma: par.reforma, segmentosMin: par.forma === "L" ? 2 : 1 });
     if (!calc.ok) return null;
-    var forma = par.forma === "U" ? "U" : "reta", g = par.giro === "esquerda" ? -1 : 1, vao = forma === "U" ? Math.max(0, Math.min(3, num(par.vao, 0))) : 0;
+    var forma = par.forma === "U" || par.forma === "L" || par.forma === "curva" ? par.forma : "reta", raio = forma === "curva" ? Math.max(1, num(par.raio, 3)) : 0, g = par.giro === "esquerda" ? -1 : 1, vao = forma === "U" ? Math.max(0, Math.min(3, num(par.vao, 0))) : 0;
     var n = calc.segmentos, h = calc.h, Ls = calc.comprimentoSegmento, Pt = calc.patamar;
     var d = [Math.cos(Number(par.ang)), Math.sin(Number(par.ang))], r = [-d[1], d[0]];
     var lances = [], patamares = [], vol = 0, aPiso = 0, aProj = 0, fundo = 0, lat = 0, perc = 0, caminhos = {};
@@ -419,7 +422,27 @@
     var S = [Number(par.x), Number(par.z)], dir = d.slice(), m = 0.05, hs = W / 2 - m;
     function pt(o, du, w, D) { var R = [-D[1], D[0]]; return [o[0] + du * D[0] + w * R[0], o[1] + du * D[1] + w * R[1]]; }
     function P3(q, y) { return { x: r6(q[0]), y: r6(y), z: r6(q[1]) }; }
-    for (var k = 0; k < n; k++) {
+    /* em L: vira no patamar do meio (ou no pedido); os outros patamares são retos */
+    var viraEm = forma === "L" ? Math.max(1, Math.min(n - 1, Math.round(num(par.viraEm, 0)) || Math.ceil(n / 2))) : 0, EFR = forma === "curva" ? (global.EscadaFormas || (typeof require === "function" ? (function () { try { return require("./escadaformas.js"); } catch (e) { return null; } })() : null)) : null;
+    if (forma === "curva" && !EFR) return null;
+    if (forma === "curva") {
+      /* CURVA: raio INTERNO ≥ 3,00 m (NBR 9050 6.6.2.4). A inclinação é a do eixo da rampa; por dentro o caminho é mais curto e fica mais íngreme: o aviso diz quanto */
+      var Rm = raio + W / 2, Cc = [S[0] + g * Rm * r[0], S[1] + g * Rm * r[1]], ex = [-g * r[0], -g * r[1]], a = 0, polC = function (ro, an) { return [Cc[0] + ro * (Math.cos(an) * ex[0] + Math.sin(an) * d[0]), Cc[1] + ro * (Math.cos(an) * ex[1] + Math.sin(an) * d[1])]; };
+      caminhos = { externo: [], interno: [] };
+      var arcoCam = function (a0, a1, ya, yb) { var q = Math.max(2, Math.ceil((a1 - a0) / 0.12)), j; for (j = 0; j <= q; j++) { var f = j / q, an = a0 + (a1 - a0) * f, y = ya + (yb - ya) * f; [["externo", raio + W - m], ["interno", raio + m]].forEach(function (z) { var P = P3(polC(z[1], an), y), L = caminhos[z[0]], u = L[L.length - 1]; if (!u || Math.abs(u.x - P.x) + Math.abs(u.z - P.z) > 1e-6) L.push(P); }); [raio, raio + W].forEach(function (ro) { var q2 = polC(ro, an); cx(q2[0], y, q2[1]); cx(q2[0], Math.max(base, y - t), q2[1]); }); } };
+      for (var kc = 0; kc < n; kc++) {
+        var ya = base + kc * h, da = Ls / Rm, F = EFR.malhaRampa({ C: Cc, ex: ex, ey: d, ri: raio, re: raio + W, a0: a, ang: da, y0: ya, y1: ya + h, t: t }), p0 = polC(Rm, a), Vk = Math.abs(EFR.volumeMalha(F));
+        lances.push({ perfil: [], malha: F, curvo: true, a0: r6(a), da: r6(da), largura: W, x: r6(p0[0]), z: r6(p0[1]), ang: r6(Math.atan2(Math.cos(a) * d[1] - Math.sin(a) * ex[1], Math.cos(a) * d[0] - Math.sin(a) * ex[0])), y: r6(ya), seg: kc + 1, area: r6(Vk / W), volume: r6(Vk) });
+        vol += Vk; aPiso += Math.sqrt(Ls * Ls + h * h) * W; aProj += Ls * W; fundo += Ls * W; lat += 2 * Vk / W; perc += Ls; arcoCam(a, a + da, ya, ya + h); a += da;
+        if (kc === n - 1) break;
+        var dp = Pt / Rm, qp = Math.max(2, Math.ceil(dp / 0.09)), Po = [], jp; for (jp = 0; jp <= qp; jp++) Po.push(polC(raio + W, a + dp * jp / qp)); for (jp = qp; jp >= 0; jp--) Po.push(polC(raio, a + dp * jp / qp));
+        var aPc = areaPoli(Po); patamares.push({ pts: Po.map(function (q) { return { x: r6(q[0]), z: r6(q[1]) }; }), y0: r6(ya + h - t), y1: r6(ya + h) }); vol += aPc * t; aPiso += aPc; aProj += aPc; fundo += aPc; perc += Pt; arcoCam(a, a + dp, ya + h, ya + h); a += dp;
+      }
+      calc.raio = raio; calc.centro = { x: r6(Cc[0]), z: r6(Cc[1]) }; calc.ex = ex; calc.ey = d.slice(); calc.inclinacaoInterna = r4(calc.inclinacao * Rm / raio);
+      if (raio < 3 - 1e-9) calc.avisos.push("Raio interno de " + cm(raio) + " cm: o mínimo na rampa em curva é 300 cm (NBR 9050, 6.6.2.4).");
+      if (calc.inclinacaoInterna > 8.33 + 0.005) calc.avisos.push("Na borda de dentro da curva a inclinação chega a " + String(Math.round(calc.inclinacaoInterna * 100) / 100).replace(".", ",") + " %: a rampa em curva admite até 8,33 % (NBR 9050, 6.6.2.4).");
+    }
+    for (var k = 0; k < n && forma !== "curva"; k++) {
       var y0 = base + k * h, pf = perfilSeg(Ls, h, t), A = areaPoli(pf.pts), R = [-dir[1], dir[0]];
       lances.push({ perfil: pf.pts.map(function (q) { return { u: r6(q[0]), y: r6(q[1]) }; }), largura: W, x: r6(S[0]), z: r6(S[1]), ang: r6(Math.atan2(dir[1], dir[0])), y: r6(y0), seg: k + 1, area: r6(A) });
       vol += A * W; lat += 2 * A; fundo += W * pf.fundo; aPiso += Math.sqrt(Ls * Ls + h * h) * W; aProj += Ls * W; perc += Ls;
@@ -432,7 +455,13 @@
       /* PATAMAR entre segmentos: na reta, Pt de comprimento; na U, Pt de
          profundidade e a largura dos dois segmentos + o vão */
       var yP = y0 + h, cant;
-      if (forma === "reta") {
+      if (forma === "L" && k + 1 === viraEm) {
+        var Pq = Math.max(W, NBR9050.patamarMin), R0 = [-dir[1], dir[0]], d2 = [g * R0[0], g * R0[1]], M0 = pt(E, Pq / 2, 0, dir);
+        cant = [pt(E, 0, -W / 2, dir), pt(E, Pq, -W / 2, dir), pt(E, Pq, W / 2, dir), pt(E, 0, W / 2, dir)];
+        var ext = g > 0 ? "e" : "d", so = g > 0 ? -1 : 1;   /* o lado de fora do canto acompanha o patamar; o de dentro acaba nele */
+        caminhos["s" + (k + 1) + ext].push(P3(pt(E, Pq - m, so * hs, dir), yP), P3(pt(E, Pq - m, -so * W / 2, dir), yP));
+        perc += Pq; S = [M0[0] + W / 2 * d2[0], M0[1] + W / 2 * d2[1]]; dir = d2;
+      } else if (forma === "reta" || forma === "L") {
         cant = [pt(E, 0, -W / 2, dir), pt(E, Pt, -W / 2, dir), pt(E, Pt, W / 2, dir), pt(E, 0, W / 2, dir)];
         perc += Pt;
         /* na reta o guarda-corpo segue pelo patamar */
@@ -465,6 +494,12 @@
       medidas: { volume: r6(vol), area: r4(aPiso), areaProjecao: r4(aProj), areaForma: r4(fundo + lat), comprimento: r4(perc), un: 1, segmentos: n }
     };
     if (forma === "U") c.rampa.par.vao = r6(vao);
+    if (forma === "L" && par.viraEm != null) c.rampa.par.viraEm = viraEm;
+    if (forma === "curva") c.rampa.par.raio = r6(raio);
+    ["material", "reforma", "modelo"].forEach(function (k) { if (par[k] && par[k] !== "concreto") c.rampa.par[k] = par[k]; });
+    if (par.material === "aco") {   /* rampa metálica: chapa xadrez 1/4" sobre quadro; o desenho mostra o volume de fora, a medida é a da chapa */
+      vol = aPiso * 0.00635; c.volume = r6(vol); c.medidas.volume = r6(vol); c.medidas.areaForma = 0; c.medidas.massaChapa = r4(vol * 7850);
+    }
     exato(c, { area: aPiso, volume: vol, medidas: { volume: vol, area: aPiso, areaProjecao: aProj, areaForma: fundo + lat, comprimento: perc } });
     if (par.nivelId != null) c.nivelId = String(par.nivelId);
     return c;
@@ -499,14 +534,14 @@
     delete o.marcaLocal;
     return o;
   }
-  var CAMPOS_RAMPA = ["desnivel", "largura", "inclinacao", "espessura", "patamar", "forma", "giro", "vao", "guarda", "base"];
+  var CAMPOS_RAMPA = ["desnivel", "largura", "inclinacao", "espessura", "patamar", "forma", "giro", "vao", "guarda", "base", "viraEm", "raio", "material", "reforma"];
   function ajustarRampa(c, campos) {
     if (!c || c.tipo !== "rampa" || !c.rampa || !campos) return false;
     var mudou = false;
     Object.keys(campos).forEach(function (k) {
       if (CAMPOS_RAMPA.indexOf(k) < 0) return;
       var v = campos[k];
-      if (k === "forma") v = /u/i.test(String(v)) ? "U" : "reta";   /* a paleta grava o rótulo ("Em U") */
+      if (k === "forma") v = /curva/i.test(String(v)) ? "curva" : (/em l\b|^l$/i.test(String(v)) ? "L" : (/u/i.test(String(v)) ? "U" : "reta"));   /* a paleta grava o rótulo ("Em U") */
       c.rampa.par[k] = v; mudou = true;
     });
     return mudou;

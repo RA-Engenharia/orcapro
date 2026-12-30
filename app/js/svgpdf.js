@@ -52,7 +52,7 @@
     }
     return o;
   }
-  function desEsc(s) { return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&"); }
+  function desEsc(s) { return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#(\d{2,5});/g, function (m, n) { return String.fromCharCode(+n); }).replace(/&amp;/g, "&"); }   /* o marcador das notas (&#8226;) saía escrito no PDF */
   var NOMES = { black: "#000000", white: "#ffffff", red: "#ff0000", gray: "#808080", grey: "#808080" };
   /* COR: hex (#rgb/#rrggbb/#rrggbbaa), nome, rgb()/rgba(), url(#padrão) e currentColor. ⚠ Antes qualquer formato que não fosse hex virava PRETO (rgba de fundo de texto,
      url(#hachura) do desenho 2D): era a "tarja preta" sobre o texto no PDF. Agora: alfa mistura com o branco; url() = cinza claro (a hachura não existe no PDF);
@@ -334,7 +334,10 @@
       else if (nome === "polygon") { if (caminho(pontos(a.points), g, true)) pintar(a, g, true, true); }
       else if (nome === "rect") {
         var rx = num(a.x, 0), ry = num(a.y, 0), rw = num(a.width, 0), rh = num(a.height, 0);
-        if (rw > 0 && rh > 0) { if (g.rot) caminho([[rx, ry], [rx + rw, ry], [rx + rw, ry + rh], [rx, ry + rh]], g, true); else ops.push(f(X(rx, g)) + " " + f(Y(ry + rh, g)) + " " + f(rw * g.k * PT) + " " + f(rh * g.k * PT) + " re"); pintar(a, g, true, true); }
+        var ra = Math.min(num(a.rx, num(a.ry, 0)), rw / 2, rh / 2);
+        if (rw > 0 && rh > 0 && ra > 0) { var d0 = "M" + (rx + ra) + " " + ry + "H" + (rx + rw - ra) + "A" + ra + " " + ra + " 0 0 1 " + (rx + rw) + " " + (ry + ra) + "V" + (ry + rh - ra) + "A" + ra + " " + ra + " 0 0 1 " + (rx + rw - ra) + " " + (ry + rh) + "H" + (rx + ra) + "A" + ra + " " + ra + " 0 0 1 " + rx + " " + (ry + rh - ra) + "V" + (ry + ra) + "A" + ra + " " + ra + " 0 0 1 " + (rx + ra) + " " + ry + "Z";   /* o canto arredondado da marca (P05A) saía como caixa quadrada no PDF */
+          if (caminhoD(d0, g)) pintar(a, g, true, true); }
+        else if (rw > 0 && rh > 0) { if (g.rot) caminho([[rx, ry], [rx + rw, ry], [rx + rw, ry + rh], [rx, ry + rh]], g, true); else ops.push(f(X(rx, g)) + " " + f(Y(ry + rh, g)) + " " + f(rw * g.k * PT) + " " + f(rh * g.k * PT) + " re"); pintar(a, g, true, true); }
       } else if (nome === "circle") {
         var cx = num(a.cx, 0), cy = num(a.cy, 0), r = num(a.r, 0), k = 0.5523 * r;
         if (r > 0) {

@@ -61,7 +61,8 @@
   function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function dois(k) { return ("0" + k).slice(-2); }
   function hoje() { var dt = new Date(); return dois(dt.getDate()) + "/" + dois(dt.getMonth() + 1) + "/" + dt.getFullYear(); }
-  var FONTE = ES() ? ES().FONTE.css : "Verdana, Arial, sans-serif";   /* Verdana, com reserva DejaVu Sans / Arial (padrão arquitetura_interiores); o carimbo RA leva a fonte dele */
+  function FONTE() { return ES() ? ES().FONTE.css : "Verdana, Arial, sans-serif"; }   /* lida na hora: o padrão gráfico troca a letra só durante a geração */
+  /* Verdana, com reserva DejaVu Sans / Arial (padrão arquitetura_interiores); o carimbo RA leva a fonte dele */
   var VERMELHO = "#c00000";
 
   var CONJUNTOS = ["situacao", "existente", "demolir", "layout", "cobertura", "forro", "cortes", "fachadas", "piso", "quadros", "humanizada", "renders"];
@@ -81,7 +82,7 @@
   }
   function normalizarConfig(c) {
     var p = configPadrao(), o = c || {}, r = {};
-    r.jogo = txt(o.jogo).toLowerCase() === "legal" ? "legal" : "executivo";   /* 15/11/2026: "legal" = o jogo da prefeitura, separado do executivo (ver JOGO_LEGAL) */
+    r.jogo = { legal: "legal", bombeiro: "bombeiro", acessibilidade: "acessibilidade", escadas: "escadas" }[txt(o.jogo).toLowerCase()] || "executivo";   /* 15/11/2026: "legal" = o jogo da prefeitura, separado do executivo (ver JOGO_LEGAL) */
     r.formato = FORMATOS_OK.indexOf(txt(o.formato).toUpperCase()) >= 0 ? txt(o.formato).toUpperCase() : p.formato;
     r.arranjo = txt(o.arranjo).toLowerCase() === "serie" ? "serie" : "auto";
     r.fixos = {}; Object.keys(o.fixos && typeof o.fixos === "object" ? o.fixos : {}).forEach(function (k) { var f = o.fixos[k]; if (f && isFinite(+f.folha) && isFinite(+f.x) && isFinite(+f.y)) r.fixos[k] = { folha: Math.max(1, Math.round(+f.folha)), x: +f.x, y: +f.y }; });
@@ -109,6 +110,11 @@
     r.limites = { nome: txt(L.nome), ocupacaoMax: L.ocupacaoMax != null && L.ocupacaoMax !== "" && isFinite(+L.ocupacaoMax) ? +L.ocupacaoMax : null, permeavelMin: L.permeavelMin != null && L.permeavelMin !== "" && isFinite(+L.permeavelMin) ? +L.permeavelMin : null,
       aproveitamentoMax: L.aproveitamentoMax != null && L.aproveitamentoMax !== "" && isFinite(+L.aproveitamentoMax) ? +L.aproveitamentoMax : null, conferir: !!L.conferir };
     r.rua = txt(o.rua).trim(); r.cotasInternas = o.cotasInternas !== false; r.beiralNaProjecao = !!o.beiralNaProjecao;
+    /* PREFEITURA (js/legalmun.js): só existe na configuração quando a pessoa escolheu um município; sem ela o jogo legal é o de sempre, com o carimbo RA */
+    if (o.legal && typeof o.legal === "object") { var LMn = dep("LegalMun", "./legalmun.js"); r.legal = LMn ? LMn.normalizar(o.legal) : o.legal; }
+    if (o.bombeiro && typeof o.bombeiro === "object") { var PSn = dep("Pscip", "./pscip.js"); r.bombeiro = PSn ? PSn.normalizar(o.bombeiro) : o.bombeiro; }   /* os campos das folhas do Corpo de Bombeiros (js/pscip.js) */
+    if (o.acessibilidade && typeof o.acessibilidade === "object") { var AFn = dep("AcsFolhas", "./acsfolhas.js"); r.acessibilidade = AFn ? AFn.normalizar(o.acessibilidade) : o.acessibilidade; }   /* e os das folhas de acessibilidade (js/acsfolhas.js) */
+    if (o.escadas && typeof o.escadas === "object") { var EFn = dep("EscFolhas", "./escfolhas.js"); r.escadas = EFn ? EFn.normalizar(o.escadas) : o.escadas; }   /* e os das escadas e rampas (js/escfolhas.js) */
     r.fatores = { deckVazado: o.fatores && isFinite(+o.fatores.deckVazado) ? +o.fatores.deckVazado : 1 };
     return r;
   }
@@ -233,6 +239,11 @@
     "Prevalecem as cotas sobre o desenho. Conferir no local todas as medidas existentes antes de executar.",
     "Representação conforme a NBR 6492 (projetos de arquitetura); simbologia da RA Engenharia."
   ];
+  /* a unidade da cota é a do modelo de vista pronto, quando há um: a nota que diz "metros" com a cota em milímetros manda construir errado */
+  function notasGerais() {
+    var u = ES() && ES().visual && ES().visual.cota.ver ? { mm: "milímetros", cm: "centímetros" }[ES().visual.cota.unidade] : null; if (!u) return NOTAS_GERAIS;
+    return ["Cotas em " + u + "; níveis e áreas em metros / metros quadrados. Níveis referidos ao piso acabado do térreo (±0,00)."].concat(NOTAS_GERAIS.slice(1));
+  }
   /* a folha do arranjo traz vários conteúdos: as notas são a união das de cada um (símbolos e legendas iguais saem uma vez; legenda de nome repetido ganha o tipo), as notas gerais uma vez */
   var ROT_CURTO = { situacao: "SITUAÇÃO", cobertura: "COBERTURA", forro: "FORRO", piso: "PISO", layout: "LAYOUT", existente: "EXISTENTE", demolir: "DEMOLIR/CONSTRUIR" };
   function blocosNotas(c, def) {
@@ -259,15 +270,16 @@
   function legendaElementos(c, tipo) {
     var d = c.dados, L = [], vivo = function (x) { return tipo === "existente" ? (x.status === "existente" || x.status === "demolido") : (tipo === "demolir" ? true : x.status !== "demolido"); };
     var pa = arr(d.paredes).filter(vivo), muros = pa.filter(function (w) { return w.muro; }), par = pa.filter(function (w) { return !w.muro; });
-    if (par.length) L.push(tipo === "demolir" ? "Parede: a cor diz a fase (quadro de legendas acima); contorno preto." : "Parede cortada: poché cinza com contorno preto; encontros fechados (emendados).");
-    if (muros.length) L.push("Muro de divisa: poché cinza, com o rótulo MURO H= (altura do modelo).");
+    if (par.length) L.push(tipo === "demolir" ? "Parede: a cor diz a fase (quadro de legendas acima); contorno preto." : (ES() && ES().visual ? "Parede cortada: na cor do modelo de vista, com contorno; encontros fechados (emendados)." : "Parede cortada: poché cinza com contorno preto; encontros fechados (emendados)."));
+    if (muros.length) L.push((ES() && ES().visual ? "Muro de divisa: na cor da parede cortada, com o rótulo MURO H= (altura do modelo)." : "Muro de divisa: poché cinza, com o rótulo MURO H= (altura do modelo)."));
     if (arr(d.pilares).filter(vivo).length) L.push("Pilar: quadrado ou retângulo cheio na seção do modelo.");
     var vp = arr(d.vaos).filter(vivo), np = vp.filter(function (v) { return v.tipo === "porta"; }).length, nj = vp.filter(function (v) { return v.tipo === "janela"; }).length;
     if (np) L.push("Porta (P01, P02…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
     if (nj) L.push("Janela (J01, J02…): vão aberto na parede com os traços do caixilho.");
-    if (tipo === "layout" && arr(d.moveis).filter(vivo).length) L.push("Linha fina cinza: mobiliário e louças pela pegada do modelo.");
+    if (tipo === "layout" && arr(d.moveis).filter(vivo).length) L.push(ES() && ES().grafico ? "Linha fina cinza: mobiliário e louças do modelo." : "Linha fina cinza: mobiliário e louças pela pegada do modelo.");
+    if (tipo === "layout" && c.vista) L.push("Linha tracejada: projeção do que está acima do corte (laje, viga, beiral).");
     if (tipo === "layout" && arr(d.telhados).some(function (t) { return t.status !== "demolido" && arr(t.pBeiral).length >= 3; })) L.push("Linha tracejada: projeção do beiral.");
-    if (tipo === "layout" && arr(c.cortes).length) L.push("Círculo com seta: marca do plano de corte e do sentido em que se olha.");
+    if (tipo === "layout" && arr(c.cortes).length) L.push((ES() && ES().visual ? "Círculo com ponta cheia: marca do plano de corte e do sentido em que se olha." : "Círculo com seta: marca do plano de corte e do sentido em que se olha."));
     if (arr(((tipo === "existente" ? c.antes : c.depois) || d).ambientes).length) L.push("Nome e área (m²) de cada ambiente; nível do piso acabado em m.");
     return L;
   }
@@ -276,10 +288,13 @@
     if (def.tipo === "demolir") B.push({ quadro: { itens: legendaFases() } });
     if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") { var le = legendaElementos(c, def.tipo); if (le.length) B.push({ titulo: "LEGENDA DOS ELEMENTOS", itens: le }); }
     if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") B.push({ titulo: "SÍMBOLOS", itens: ["P01, P02… portas e J01, J02… janelas" + (c.numeroDe("quadros") === "(não gerada)" ? "." : ": ver o quadro de esquadrias (folha " + c.numeroDe("quadros") + ")."), "AA e BB: planos de corte" + (c.numeroDe("cortes") === "(não gerada)" ? "." : " (folha " + c.numeroDe("cortes") + ").")] });
-    if (def.tipo === "cobertura") B.push({ titulo: "LEGENDA", itens: ["Linha grossa: cumeeira. Linha média: espigão e rincão. Tracejado: beiral e projeção das paredes.", "Seta e %: sentido e inclinação do caimento de cada água."].concat(arr(c.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial. Quadrado: buzinote e ladrão da área técnica (laje descoberta com caimento de 1 % para eles)."] : []) });
-    if (def.tipo === "forro") B.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "Linha tracejada interna: sanca (recuo de 15 cm do contorno do forro).", "Nível: face de baixo do forro acabado."] });
-    if (def.tipo === "piso") B.push({ titulo: "LEGENDA", itens: ["Linha cheia: peça inteira. Linha vermelha: peça cortada.", "Quantidade com reserva de 10 % (receita da paginação do ambiente)."] });
-    if (def.tipo === "situacao") B.push({ titulo: "LEGENDA", itens: ["Linha traço-ponto: divisa do lote.", "Hachura verde: área permeável (solo natural).", "Cobertura vista de cima, edificação tracejada por baixo."] });
+    var GR = !!(ES() && ES().grafico);
+    if (def.tipo === "cobertura" && GR && !arr(c.dados.telhados).some(function (t) { return t.status !== "demolido"; })) B.push({ titulo: "LEGENDA", itens: ["Cobertura vista de cima: lajes, platibandas e marquises do modelo.", "Nível: face de cima da laje."].concat(arr(c.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial."] : []) });
+    else if (def.tipo === "cobertura") B.push({ titulo: "LEGENDA", itens: ["Linha grossa: cumeeira. Linha média: espigão e rincão. Tracejado: beiral e projeção das paredes.", "Seta e %: sentido e inclinação do caimento de cada água."].concat(arr(c.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial. Quadrado: buzinote e ladrão da área técnica (laje descoberta com caimento de 1 % para eles)."] : []) });
+    if (def.tipo === "forro" && GR && !arr(c.depois.forros).length) B.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "PD: pé-direito, do piso acabado ao forro.", "Tipo de forro: o acabamento de teto de cada ambiente."] });
+    else if (def.tipo === "forro") B.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "Linha tracejada interna: sanca (recuo de 15 cm do contorno do forro).", "Nível: face de baixo do forro acabado."] });
+    if (def.tipo === "piso") B.push({ titulo: "LEGENDA", itens: [GR ? "Linha clara: peça inteira. Linha escura: peça cortada." : "Linha cheia: peça inteira. Linha vermelha: peça cortada.", "Quantidade com reserva de 10 % (receita da paginação do ambiente)."] });
+    if (def.tipo === "situacao") B.push({ titulo: "LEGENDA", itens: ["Linha traço-ponto: divisa do lote.", "Hachura verde: área permeável (solo natural).", GR ? "Edificação e jardim vistos de cima." : "Cobertura vista de cima, edificação tracejada por baixo."] });
     if (def.tipo === "int-planta") B.push({ titulo: "SÍMBOLOS", itens: ["Marcador de vista: a letra é a vista e PR nn é a folha onde ela está.", "Linha tracejada: armário aéreo em projeção.", "Cotas de posição: da parede até a marcenaria, a partir do canto."] });
     if (def.tipo === "int-vistas") B.push({ titulo: "NOTAS DE MATERIAL", itens: ["Cada nota sai dos parâmetros de material da família do móvel.", "Texto em vermelho: dado que o modelo não traz; informar antes de emitir."] });
     if (def.tipo === "int-cortes") B.push({ titulo: "CORTES 1:20", itens: ["Seção da peça no plano do marcador de corte; a parede fica ao fundo.", "Cotas verticais: todas as alturas internas. Horizontais: profundidade e espessuras.", "Espessura de chapa: a da família; vermelho = informar."] });
@@ -292,9 +307,10 @@
     if (def.tipo === "executiva") B.push({ titulo: "LEGENDA", itens: ["Cortes AA e BB tirados do modelo: laje, viga e pilar de concreto cortados em vermelho; terreno hachurado.", "Chamada com linha: só para o que o modelo tem e o plano de corte atravessa.", "Cotas verticais encadeadas: piso, peitoril, verga, forro, laje, platibanda e cobertura.", "Detalhe 1:25: recorte de um dos cortes, marcado no corte pelo círculo número / folha.", "Quadros: as quantidades são as do modelo e do orçamento."] });
     if (def.tipo === "renders") B.push({ titulo: "IMAGENS DO MODELO", itens: ["Fotos da própria cena 3D da obra (câmera ortográfica): perspectivas isométricas. Nada é desenhado por fora do modelo.", "Mostra o modelo como está no 3D, com todas as fases visíveis; não substitui as pranchas executivas."] });
     if (def.tipo === "humanizada") B.push({ titulo: "APRESENTAÇÃO", itens: ["Planta ilustrativa para apresentação ao cliente; não substitui as pranchas executivas."] });
-    B.push({ titulo: "NOTAS GERAIS", numerar: true, itens: NOTAS_GERAIS });
+    B.push({ titulo: "NOTAS GERAIS", numerar: true, itens: notasGerais() });
     var pend = arr(c.avisosFolha[def.id]).concat(def.tipo === "situacao" ? arr(c.idx.avisos) : []);
-    if (pend.length) B.push({ titulo: "PENDÊNCIAS", itens: pend.slice(0, 8).map(function (t) { return { t: t, cor: VERMELHO }; }) });
+    /* ⚠ no padrão gráfico a pendência fica na janela (o aviso já está em r.avisos): a folha que vai para a obra não carrega recado para quem projeta */
+    if (pend.length && !(ES() && ES().grafico)) B.push({ titulo: "PENDÊNCIAS", itens: pend.slice(0, 8).map(function (t) { return { t: t, cor: VERMELHO }; }) });
     return B;
   }
 
@@ -304,11 +320,12 @@
     F.ret(M.x, M.y, M.w, M.h, "ARQ-MOLDURA");
     var coube = DS().colunaNotas(F, geo, blocosNotas(c, def));
     if (!coube) c.avisos.push(def.numero + ": as notas não cabem na coluna com a letra mínima do padrão: conferir.");
+    var EV = ES(), Vf = EV && EV.visual, vest = function (s) { return Vf ? EV._motorVisual().vestirFolha(s, Vf) : s; }, antesCarimbo = Vf ? vest(F.s.join("")) : null; if (Vf) F.s = [];   /* o modelo de vista pronto veste a folha inteira, menos o carimbo, que é sempre o da casa */
     A.carimbo(F, pr, fl, geo, c.empObj, c.op.logo || null, def.carimboFolha || (rotulo + "/" + dois(c.total)));   /* interiores: "NN/MM" do ambiente */
     var numero = def.numero || (c.prefixo + "-" + rotulo);
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(H) + 'mm" viewBox="0 0 ' + n(W) + " " + n(H) + '" font-family="' + FONTE + '" data-folha="' + def.id + '" data-numero="' + esc(numero) + '">' +
-      "<title>" + esc(numero + " - " + def.titulo + " - " + c.rev) + "</title>" + '<rect x="0" y="0" width="' + n(W) + '" height="' + n(H) + '" fill="#fff"/>' +
-      '<g data-corpo="1">' + D.svg() + '</g><g data-folha-moldura="1">' + F.svg() + "</g></svg>";
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(H) + 'mm" viewBox="0 0 ' + n(W) + " " + n(H) + '" font-family="' + FONTE() + '" data-folha="' + def.id + '" data-numero="' + esc(numero) + '">' +
+      "<title>" + esc(numero + " - " + def.titulo + " - " + c.rev) + "</title>" + '<rect x="0" y="0" width="' + n(W) + '" height="' + n(H) + '" fill="' + (Vf ? Vf.papel : "#fff") + '"/>' +
+      '<g data-corpo="1">' + vest(D.svg()) + '</g><g data-folha-moldura="1">' + (antesCarimbo || "") + F.svg() + "</g></svg>";
   }
 
   /* ------------------------------------------------------------ GERAR */
@@ -344,13 +361,14 @@
     return { R: [1, 0, 0], U: [0, 0, -1], V: [0, 1, 0], T: T, uT: T[0], vT: T[2], u0: b.x0, u1: b.x1, v0: b.z0, v1: b.z1, largura: K_FOTO.largPx,
       min: [b.x0, cota - K_FOTO.abaixo, b.z0], max: [b.x1, cota + K_FOTO.corte, b.z1], instalacoes: false, razao: (b.x1 - b.x0) / (b.z1 - b.z0) };
   }
+  function binario(url) { var b64 = String(url).replace(/^data:image\/jpeg;base64,/, ""); return typeof atob === "function" ? atob(b64) : (typeof Buffer !== "undefined" ? Buffer.from(b64, "base64").toString("binary") : null); }
   function fotoDe(chave, args) {
     if (!FOTO3D) return null;
     if (FOTOS && FOTOS[chave] !== undefined) return FOTOS[chave];
     var r = null, out = null;
     try { r = FOTO3D(args); } catch (e) { r = null; }
     if (r && r.ok && r.url) {
-      var b64 = String(r.url).replace(/^data:image\/jpeg;base64,/, ""), bin = typeof atob === "function" ? atob(b64) : (typeof Buffer !== "undefined" ? Buffer.from(b64, "base64").toString("binary") : null);
+      var bin = binario(r.url);
       if (bin) { IMAGENS = IMAGENS || {}; var key = "f" + (Object.keys(IMAGENS).length + 1); IMAGENS[key] = { jpeg: bin, pxW: r.w, pxH: r.h }; out = { key: key, href: r.url, w: r.w, h: r.h }; }
     }
     if (FOTOS) FOTOS[chave] = out;
@@ -387,13 +405,26 @@
 
   function gerar(modelo, opcoes) {
     var op = opcoes || {}, r;
+    if (txt(op.jogo).toLowerCase() === "legal" && op.legal && op.legal.prefeitura) { var LMg = dep("LegalMun", "./legalmun.js"); if (LMg) return LMg.gerar(modelo, opcoes); }   /* a folha da prefeitura tem selo, escalas e arranjo próprios */
+    if (txt(op.jogo).toLowerCase() === "bombeiro") { var PS = dep("Pscip", "./pscip.js"); if (PS) return PS.gerar(modelo, opcoes); }   /* as do Corpo de Bombeiros também (js/pscip.js) */
+    if (txt(op.jogo).toLowerCase() === "acessibilidade") { var AF = dep("AcsFolhas", "./acsfolhas.js"); if (AF) return AF.gerar(modelo, opcoes); }   /* e as de acessibilidade (js/acsfolhas.js) */
+    if (txt(op.jogo).toLowerCase() === "escadas") { var EFo = dep("EscFolhas", "./escfolhas.js"); if (EFo) return EFo.gerar(modelo, opcoes); }   /* e as de escadas e rampas (js/escfolhas.js) */
     FOTO3D = typeof op.foto3d === "function" ? op.foto3d : null; IMAGENS = {}; FOTOS = {};
+    if (QD()) QD().faltas = 0;
+    /* MODELO DE VISTA PRONTO (js/bimvisual.js): o que vale no projeto vem junto com a vista do modelo (js/arqvista.js provedor) */
+    var BVg = op.grafico && op.vista && op.vista.visual ? dep("BimVisual", "./bimvisual.js") : null, qV = op.vista && op.vista.visual, ESg = ES(), visAntes = null, comV = !!(BVg && qV && BVg.existe(qV.id) && ESg);
+    if (comV) {
+      op.vista.guardar = function (url, w, h) { var bin = binario(url), key; if (!bin) return null; key = "f" + (Object.keys(IMAGENS).length + 1); IMAGENS[key] = { jpeg: bin, pxW: w, pxH: h }; return key; };
+      visAntes = ESg.ligarVisual({ planta: BVg.comCotas(BVg.ler(qV.id, "planta"), qV.cotas, 2.5), corte: BVg.comCotas(BVg.ler(qV.id, "corte"), qV.cotas, 2.5) });
+    }
+    var grafAntes = DS() ? DS().ligarGrafico(!!op.grafico) : false;   /* PADRÃO GRÁFICO: ligado por quem gera da tela (js/arqpranchasui.js opcoesDe); sem a opção, a folha é a de sempre */
     try {
       r = gerar0(modelo, opcoes);
       if (r.ok && aplicarJogo(normalizarConfig(opcoes)).conjuntos.executiva) r = juntarExecutiva(r, modelo, opcoes);
+      if (r.ok && op.grafico && QD() && QD().faltas) r.avisos.push("Há campos dos quadros sem dado no modelo (material, rodapé, forro ou limite do município): saem com um traço na folha até serem preenchidos.");
       r.imagensPorChave = IMAGENS; r.jogo = normalizarConfig(opcoes).jogo; r.cliente = txt(op.proprietario || op.contratante);
     }
-    finally { FOTO3D = null; IMAGENS = null; FOTOS = null; }
+    finally { FOTO3D = null; IMAGENS = null; FOTOS = null; if (DS()) DS().ligarGrafico(grafAntes); if (comV) ESg.ligarVisual(visAntes); }
     return r;
   }
   function gerar0(modelo, opcoes) {
@@ -417,7 +448,7 @@
     var emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null;
 
     /* contexto comum das folhas */
-    var c = { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, avisos: avisos, avisosFolha: {},
+    var c = { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, vista: op.vista || null, avisos: avisos, avisosFolha: {},
       plano: { k: 1000 / fe.escala, escala: fe.escala, caixa: fe.caixa, semMuros: !!fe.semMuros }, escalaSit: escolherEscalaSituacao(idx, geo), cortes: CT().escolherCortes(dados, sit.depois, op.cortes), prefixo: codigo, rev: rev, empObj: empObj, total: 0, formatoNome: fe.formato, numeroDe: function () { return "?"; } };
 
     /* a lista de folhas */
@@ -610,7 +641,7 @@
       for (var ie = 0; ie < ESC_CADERNO.length && !escP; ie++) if (cabePlanta({ area: geo.area }, cx, ESC_CADERNO[ie])) escP = ESC_CADERNO[ie];
       if (!escP) { escP = ESC_CADERNO[ESC_CADERNO.length - 1]; avisos.push("A planta não cabe na página do caderno nem em 1:" + escP + ": confira o contorno do modelo."); }
       var E = DS().estilo(op.padrao), emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null, numMap = {};
-      var c = { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, avisos: avisos, avisosFolha: {},
+      var c = { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, vista: ES() && ES().grafico ? op.vista || null : null, avisos: avisos, avisosFolha: {},
         plano: { k: 1000 / escP, escala: escP, caixa: cx }, escalaSit: escolherEscalaSituacao(idx, geo), cortes: CT().escolherCortes(dados, sit.depois, op.cortes), prefixo: "CAD", rev: cfg.revisao, empObj: empObj, total: 0, formatoNome: "A3",
         numeroDe: function (tipo) { return numMap[tipo] || "(não gerada)"; }, depurar: op.depurar };
       var F = { numMap: numMap, desenharDef: function (def) { return desenharDef(c, def, []); }, desenharSituacao: desenharSituacao, desenharRenders: desenharRenders, blocosNotas: blocosNotas, aviso: VERMELHO, hoje: hoje, MOTIVO_SEM_FOTO: MOTIVO_SEM_FOTO, caixaModelo: caixaModelo, fotoDe: fotoDe, argsIso: argsIso, argsPlanta: argsPlanta, VISTAS_ISO: VISTAS_ISO, K_FOTO: K_FOTO, temFoto: !!FOTO3D };
@@ -718,6 +749,12 @@
     return so ? "SEM ESCALA" : u.join(" / ");
   }
   /* o título da folha: o que ela traz, na ordem da série (conteúdo inteiro → o título do conteúdo; só parte dele → o título do bloco) */
+  /* "PLANTA DE FORRO - TÉRREO" e "PLANTA DE FORRO - 1º PAVIMENTO" na mesma folha viram "PLANTA DE FORRO - TÉRREO E 1º PAVIMENTO": o carimbo repetia o nome inteiro e a letra encolhia */
+  function juntarPavimentos(partes) {
+    var ord = [], por = {};
+    partes.forEach(function (t) { var i = t.lastIndexOf(" - "), base = i > 0 ? t.slice(0, i) : t, fim = i > 0 ? t.slice(i + 3) : ""; if (!por[base]) { por[base] = []; ord.push(base); } if (fim) por[base].push(fim); });
+    return ord.map(function (b) { var f = por[b]; return !f.length ? b : b + " - " + (f.length > 1 ? f.slice(0, -1).join(", ") + " E " + f[f.length - 1] : f[0]); });
+  }
   function tituloDaFolha(bl, todos) {
     var partes = [], porDef = {};
     todos.forEach(function (b) { (porDef[b.defId] = porDef[b.defId] || []).push(b.id); });
@@ -727,11 +764,30 @@
       var t = todosAqui ? b.titulo : b.tituloBloco;
       if (t && !vistos[t]) { vistos[t] = 1; partes.push(t); }
     });
+    if (DS().S.grafico) partes = juntarPavimentos(partes);
     var s = partes.join(" / ");
     while (s.length > 96 && partes.length > 2) { partes.pop(); s = partes.join(" / ") + " E OUTROS"; }
     return s;
   }
 
+  /* UMA FOLHA, UM ASSUNTO (padrão gráfico, 29/12/2026). O arranjo por ocupação punha o forro do 1º pavimento ao lado do piso do térreo, a planta humanizada sozinha e um corte no meio das
+     esquadrias: papel aproveitado e jogo desorganizado. Aqui os dois pavimentos do mesmo desenho saem lado a lado, os cortes juntos e as fachadas juntas. Dois assuntos seguidos só dividem a folha
+     quando os dois inteiros cabem nela (a casa pequena não vira oito folhas quase vazias). Põe `tema` nos blocos; o arranjo respeita (js/arqdiagrama.js). */
+  var TEMA_TIPO = { situacao: "implantacao", cobertura: "implantacao", existente: "reforma", demolir: "reforma", layout: "layout", esquadrias: "esquadrias", forro: "forro", piso: "piso", cortes: "cortes", fachadas: "fachadas", quadros: "quadros", lista: "quadros", humanizada: "humanizada", renders: "renders" };
+  var ORDEM_TEMA = ["implantacao", "reforma", "layout", "cortes", "fachadas", "esquadrias", "piso", "forro", "quadros", "humanizada", "renders"];   /* a sequência em que se lê o jogo: o lote, as plantas, os cortes, as fachadas e depois o acabamento */
+  function temasDosBlocos(G, blocos, area) {
+    var L = [], por = {}, atual = null;
+    blocos.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (b) { var t = TEMA_TIPO[b.tipo] || b.tipo; if (!por[t]) { por[t] = { t: t, b: [] }; L.push(por[t]); } por[t].b.push(b); });
+    function folhas(bs) { return G.empacotar(bs.map(function (b) { return { id: b.id, w: b.w, h: b.h, grupo: b.grupo, ordem: b.ordem }; }), area); }
+    function pos(t) { var p = ORDEM_TEMA.indexOf(t); return p < 0 ? 99 : p; }
+    L.sort(function (a, b) { return pos(a.t) - pos(b.t); });
+    var n = 0; L.forEach(function (g) { g.b.forEach(function (b) { b.ordem = ++n; }); });
+    L.forEach(function (g) {
+      if (atual && g.t !== "renders") { var u = atual.b.concat(g.b), r = folhas(u); if (r.folhas.length === 1 && !r.naoCabe.length) { atual.b = u; g.b.forEach(function (b) { b.tema = atual.t; }); return; } }
+      atual = g; g.b.forEach(function (b) { b.tema = g.t; });
+    });
+    return blocos;
+  }
   /* OS RENDERS FICAM NO FIM (F1): as fotos nunca entram nos vazios das folhas da série (a perspectiva solta na folha da situação): empacotam à parte e as folhas delas vêm depois */
   function empac(G, blocos, area, opcoes) {
     var rend = arr(blocos).filter(function (b) { return b.tipo === "renders"; }), norm = arr(blocos).filter(function (b) { return b.tipo !== "renders"; });
@@ -776,9 +832,10 @@
     var ctx = { E: E, defs: defs, fixos: fixos };
     ctx.novoC = function (fmt, fe, av) {
       var geo = P.geometria(fmt, "paisagem", "RA");
-      return { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, avisos: av, avisosFolha: {},
+      return { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, vista: op.vista || null, avisos: av, avisosFolha: {},
         plano: { k: 1000 / fe.escala, escala: fe.escala, caixa: fe.caixa }, escalaSit: escolherEscalaSituacao(idx, geo), cortes: CT().escolherCortes(dados, sit.depois, op.cortes), prefixo: codigo, rev: rev, empObj: empObj, total: 0, formatoNome: fmt,
-        numeroDe: function (tipo) { return numMap[tipo] || "(não gerada)"; }, emBlocos: true, depurar: op.depurar };
+        numeroDe: function (tipo) { return numMap[tipo] || "(não gerada)"; }, emBlocos: true, depurar: op.depurar,
+        temTipo: function (tipo) { return defs.some(function (q) { return q.tipo === tipo; }); } };   /* no arranjo o NÚMERO da folha só existe depois de tudo desenhado; saber se ela vai existir, dá para saber antes */
     };
 
     /* ---- caderno de interiores (A3 por padrão): primeiro, porque a lista de folhas do quadro leva as folhas INT */
@@ -810,7 +867,7 @@
       var AUTO = cfg.formato === "AUTO", formatos = AUTO ? ["A3", "A2", "A1", "A0"] : [cfg.formato];
       if (AUTO && cfg.arranjoFormato && (Object.keys(formatosFolha).length || Object.keys(fixos).some(function (k) { return !/^int:/.test(k); }))) formatos = [cfg.arranjoFormato];
       var ultimo = null;
-      formatos.forEach(function (fmt) {
+      var avaliarFormatos = function (lista) { lista.forEach(function (fmt) {
         var av = [], fe = escolherFormatoEscala(dados, { formato: fmt, escala: cfg.escala }, av), ok = !fe.estourou && (!AUTO || fe.escala <= 100);
         if (AUTO && !ok && formatos.length > 1 && fmt !== formatos[formatos.length - 1]) { cands.push({ formato: fmt, res: { folhas: [], naoCabe: ["escala"], ocupacaoMedia: 0 }, ok: false }); return; }
         var rr = renderarBlocos(ctx, fmt, fe, av), geo = rr.c.geo, areaC = { w: geo.area.w, h: geo.area.h }, res = empac(G, rr.blocos, areaC, OPC);
@@ -820,8 +877,22 @@
         rodadas[fmt] = { rr: rr, fe: fe, av: av, geo: geo, ok: ok };
         cands.push({ formato: fmt, res: res, ok: ok });
         ultimo = fmt;
-      });
-      escolha = G.escolherFormato(cands.filter(function (c0) { return rodadas[c0.formato]; }));
+      }); };
+      /* ⚠ MODELO DE VISTA PRONTO NÃO TROCA O PAPEL: a etiqueta de nível e a cota do modelo mudam a largura do desenho em milímetros, e isso bastava para o jogo passar de A1 em 1:75 para A0 em 1:50
+         só porque a pessoa trocou o visual. O formato é escolhido no desenho de sempre (que não pinta foto, e por isso sai mais rápido) e só o escolhido é desenhado no modelo */
+      var vMod = op.vista && op.vista.visual && op.vista.semModelo && ES() && ES().visual && formatos.length > 1 ? op.vista : null;
+      if (vMod) {
+        var eraV = ES().ligarVisual(null);
+        try { op.vista = vMod.semModelo(); avaliarFormatos(formatos); } finally { op.vista = vMod; ES().ligarVisual(eraV); }
+        escolha = G.escolherFormato(cands.filter(function (c0) { return rodadas[c0.formato]; }));
+        if (escolha.formato) {
+          var semCaber = 0; cands.forEach(function (c0) { if (c0.formato === escolha.formato) semCaber = c0.res.naoCabe.length; });
+          avaliarFormatos([escolha.formato]);
+          if (cands[cands.length - 1].res.naoCabe.length > semCaber) { cands = []; rodadas = {}; avaliarFormatos(formatos); }   /* no modelo não coube: aí sim escolhe de novo */
+          else escolha.motivo += " (sem o modelo de vista)";
+        }
+      } else avaliarFormatos(formatos);
+      if (!vMod || !cands.length || !/sem o modelo/.test(escolha.motivo || "")) escolha = G.escolherFormato(cands.filter(function (c0) { return rodadas[c0.formato]; }));
       if (!escolha.formato) escolha = { formato: ultimo, candidatos: [], motivo: "único formato" };
     }
 
@@ -829,15 +900,16 @@
     var diag = { arranjo: "auto", formato: fmt, motivo: escolha ? escolha.motivo : "", candidatos: escolha ? escolha.candidatos : [], meta: G.META, folhas: [], interiores: { formato: fmtI, candidatos: diagCandI, grupos: [], ocupacaoMedia: 0 } };
     var c = null, pack = null, blocosFinais = [], sheets = [], pr = null;
     if (sel) {
-      var rr2 = sel.rr, geo2 = sel.geo, areaWH = { w: geo2.area.w, h: geo2.area.h };
+      var rr2 = sel.rr, geo2 = sel.geo, areaWH = { w: geo2.area.w, h: geo2.area.h }, porTema = !!op.grafico && cfg.arranjo !== "serie";
+      var tema = function (bs) { return porTema ? temasDosBlocos(G, bs, areaWH) : bs; };   /* o FORMATO já foi escolhido sem o tema: a folha mais vazia de um jogo organizado não pode trocar A1 por A3 */
       c = rr2.c;
       /* a lista de folhas: o tamanho dela depende de quantas folhas saem, e quantas folhas saem dependem do tamanho dela: itera até fechar */
-      var base = empac(G, rr2.blocos, areaWH, OPC), nL = base.folhas.length, cL = null;
+      var base = empac(G, tema(rr2.blocos), areaWH, OPC), nL = base.folhas.length, cL = null;
       function linhasFalsas(n) { var L = []; for (var i = 0; i < n; i++) L.push(["ARQ-00", "TÍTULO DA FOLHA", fmt, "1:50"]); return L.concat(linhasInt); }
       var maximo = 0;
       for (var it = 0; it < 6; it++) {
         var lb0 = blocosLista(ctx, c, linhasFalsas(nL));
-        pack = empac(G, rr2.blocos.concat(lb0), areaWH, OPC);
+        pack = empac(G, tema(rr2.blocos.concat(lb0)), areaWH, OPC);
         maximo = Math.max(maximo, pack.folhas.length);
         if (pack.folhas.length === nL) break;
         nL = it > 3 ? maximo : pack.folhas.length;
@@ -855,7 +927,7 @@
       var lb = blocosLista(ctx, c, linhasReais.concat(linhasInt));
       lb.forEach(function (b) { porId[b.id] = b; });
       var ok2 = lb.every(function (b) { var q = null; seqF.forEach(function (f) { f.itens.forEach(function (it2) { if (it2.id === b.id) q = it2; }); }); return q && Math.abs(q.w - b.w) < 0.05 && Math.abs(q.h - b.h) < 0.05; });
-      if (!ok2) pack = empac(G, rr2.blocos.concat(lb), areaWH, OPC);   /* o tamanho real saiu diferente do suposto: re-empacota com o real */
+      if (!ok2) pack = empac(G, tema(rr2.blocos.concat(lb)), areaWH, OPC);   /* o tamanho real saiu diferente do suposto: re-empacota com o real */
       blocosFinais = rr2.blocos.concat(lb);
       var porId2 = {}; blocosFinais.forEach(function (b) { porId2[b.id] = b; });
       numMap = {}; pack.folhas.forEach(function (f, i) { f.itens.forEach(function (q) { var b = porId2[q.id]; if (b && !numMap[b.tipo] && (b.tipo !== "quadros" || /:esquadrias$/.test(b.id))) numMap[b.tipo] = numF(i); }); });
@@ -872,7 +944,7 @@
         var fmtF = formatosFolha[String(i + 1)] || fmt;
         if (!geoPorFmt[fmtF]) { geoPorFmt[fmtF] = P.geometria(fmtF, "paisagem", "RA"); prPorFmt[fmtF] = fmtF === fmt ? pr : mkPr(fmtF); }
         var geoF = geoPorFmt[fmtF], prF = prPorFmt[fmtF], A = geoF.area, janela = [A.x - 1, A.y - 1, A.x + A.w + 1, A.y + A.h + 1];
-        var bl = f.itens.map(function (q) { return porId2[q.id]; }).filter(Boolean), rot = dois(i + 1), D = DS().novo(E, true), cp = G.compor(D, f, mapaBl, A, { escalas: mapaEsc });
+        var bl = f.itens.map(function (q) { return porId2[q.id]; }).filter(Boolean), rot = dois(i + 1), D = DS().novo(E, true), cp = G.compor(D, f, mapaBl, A, { escalas: mapaEsc, soDesenhos: !!(ES() && ES().grafico) });
         var conf = DS().conferir(D, janela), cb = G.conferir(cp.colocados, A);
         verificacao.textoTexto += conf.textoTexto.length; verificacao.textoLinha += conf.textoLinha.length; verificacao.foraJanela += conf.foraJanela.length;
         verificacao.blocosSobrepostos += cb.sobrepostos.length; verificacao.blocosCortados += cb.cortados.length; verificacao.blocosPerto += cb.pertoDemais.length;
@@ -962,7 +1034,9 @@
     var t1 = Qd.quadroAreas(D, x, y, wQ - 2, c.idx); y += t1.h + 8;
     var t2 = Qd.quadroIndices(D, x, y, wQ - 2, c.idx); y += t2.h + 6;
     var C = c.idx.limites;
-    if (C && C.conferir) { var ls = AP().quebrar("Limites de EXEMPLO (" + txt(C.nome) + "): CONFERIR NA LEI e no zoneamento do lote.", D.E.T.nota * 0.9, wQ - 4); ls.forEach(function (s) { D.texto(x, y + D.E.T.nota * 0.8, s, D.E.T.nota * 0.9, { cor: VERMELHO }); y += D.E.T.nota * 1.4; }); y += 3; }
+    /* no padrão gráfico o recado dos limites já está nos avisos do ArqIndices e na janela: não vai para o papel */
+    if (ES() && ES().grafico) { if (C && C.conferir) { var avL = "ARQ-01: os limites do município são de EXEMPLO (" + txt(C.nome) + "): conferir na lei e no zoneamento do lote."; if (arr(c.avisos).indexOf(avL) < 0) c.avisos.push(avL); } }
+    else if (C && C.conferir) { var ls = AP().quebrar("Limites de EXEMPLO (" + txt(C.nome) + "): CONFERIR NA LEI e no zoneamento do lote.", D.E.T.nota * 0.9, wQ - 4); ls.forEach(function (s) { D.texto(x, y + D.E.T.nota * 0.8, s, D.E.T.nota * 0.9, { cor: VERMELHO }); y += D.E.T.nota * 1.4; }); y += 3; }
     else if (!(C && (C.ocupacaoMax != null || C.permeavelMin != null || C.aproveitamentoMax != null))) { D.texto(x, y + D.E.T.nota * 0.8, "Limites do município: informe (taxa de ocupação, permeabilidade).", D.E.T.nota * 0.9, { cor: VERMELHO }); y += D.E.T.nota * 1.6 + 3; }
     var t3 = Qd.quadroRecuos(D, x, y, wQ - 2, c.idx);
     });
@@ -1019,7 +1093,7 @@
         if (atualD.length && Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), prova, { medir: true }).h > hMaxD) { gruposD.push(atualD); atualD = [q]; } else atualD = prova;
       });
       if (atualD.length) gruposD.push(atualD);
-      gruposD.forEach(function (gD, iD) { c.bloco(iD ? "detalhes-" + (iD + 1) : "detalhes", function () { Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), gD, iD ? { continuacao: true } : null); }); });
+      gruposD.forEach(function (gD, iD) { c.bloco(iD ? "detalhes-" + (iD + 1) : "detalhes", function () { Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), gD, iD ? { continuacao: true } : null); }, DS().S.grafico ? "DETALHE DAS ESQUADRIAS" : undefined); });
       return { escala: "SEM ESCALA" };
     }
     DS().titulo(D, A.x + 4, A.y + 2, def.titulo, "SEM ESCALA", 1); y += 14;
@@ -1055,7 +1129,7 @@
     function camada(cam, folha, a) {
       var nome = CAM_MET[cam] || txt(cam), cm = E.camadas[txt(cam)] || {}, st = a.stroke && a.stroke !== "none" ? a.stroke : a.fill;
       if (folha) nome = /MOLDURA/.test(nome) ? "FOLHA-MOLDURA" : "FOLHA-CARIMBO";
-      else if (!/^ARQ-/.test(nome)) nome = "ARQ-SIMBOLO";
+      else if (!/^(ARQ|ACS|INC)-/.test(nome)) nome = "ARQ-SIMBOLO";
       doc.especificar(nome, cm.mm || +a["stroke-width"] || 0.18, (a["stroke-dasharray"] || cm.dash) ? "TRACEJADO" : null, aciDe(cm.cor || st || "#000"));
       return doc.camada(nome);
     }
@@ -1063,10 +1137,14 @@
     r.folhas.forEach(function (f) {
       var vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(f.svg) || [], W = +vb[1] || 0, Hp = +vb[2] || 0, corte = f.svg.indexOf('<g data-folha-moldura="1">');
       function Pp(x, y) { return [x0 + (+x), Hp - (+y)]; }
-      var re = /<(line|polygon|polyline|rect|circle|text)\b([^>]*?)(\/?)>([^<]*)/g, m;
+      var re = /<(line|polygon|polyline|rect|circle|text|path)\b([^>]*?)(\/?)>([^<]*)/g, m;
       while ((m = re.exec(f.svg))) {
         var tag = m[1], a = atributos(m[2]), fill = a.fill, st = a.stroke && a.stroke !== "none" ? a.stroke : null, folha = corte >= 0 && m.index > corte, cam = a["data-cam"];
         if (tag === "line" && st) { var p1 = Pp(a.x1, a.y1), p2 = Pp(a.x2, a.y2); doc.linha(camada(cam, folha, a), p1[0], p1[1], p2[0], p2[1]); }
+        else if (tag === "path") {   /* a peça real em vista: várias partes num path só (js/arqcad.js → partesPath) */
+          var AC = dep("ArqCad", "./arqcad.js"), pp = AC && AC.partesPath ? AC.partesPath(a.d) : null; if (!pp) continue; pp = pp.map(function (L) { return L.map(function (q) { return Pp(q[0], q[1]); }); });
+          if (fill && fill !== "none" && !/^#f+$/i.test(fill)) doc.hachura(doc.camada("ARQ-FUNDO-CHEIO", 0.13, null, aciDe(fill)), pp, 1, true); if (st) pp.forEach(function (L) { doc.poli(camada(cam, folha, a), L, false); });
+        }
         else if (tag === "polygon" || tag === "polyline") {
           var pts = txt(a.points).trim().split(/\s+/).map(function (q) { var v = q.split(","); return Pp(v[0], v[1]); });
           if (tag === "polygon" && fill && fill !== "none" && pts.length > 2 && !/^#f+$/i.test(fill)) doc.hachura(doc.camada((folha ? "FOLHA" : "ARQ-FUNDO") + "-CHEIO", 0.13, null, aciDe(fill)), [pts], 1, true);
@@ -1090,12 +1168,13 @@
     });
     return X.escrever(doc);
   }
+  function nomeJogo(r) { return { legal: "JOGO-LEGAL", bombeiro: "JOGO-BOMBEIRO", acessibilidade: "JOGO-ACESSIBILIDADE", escadas: "JOGO-ESCADAS" }[r && r.jogo] || "JOGO-EXECUTIVO"; }
   function exportar(r, formato) {
     if (!r || !r.ok) return null;
     if (formato === "svg") return r.folhas.map(function (f) { return { nome: f.numero + " " + f.titulo + ".svg", svg: f.svg }; });
-    if (formato === "pdf") { var S = PDF(); return S ? S.pdf(r.folhas.map(function (f) { return f.svg; }), { titulo: "Projeto de arquitetura", imagensPorChave: r.imagensPorChave || {} }) : null; }
+    if (formato === "pdf") { var S = PDF(); return S ? S.pdf(r.folhas.map(function (f) { return f.svg; }), { titulo: r.tituloPdf || "Projeto de arquitetura", imagensPorChave: r.imagensPorChave || {} }) : null; }
     if (formato === "dxf") return paraDxf(r);
-    if (formato === "cad") { var CD = dep("ArqCad", "./arqcad.js"); return CD ? CD.zip(r, { dxfNome: nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + ".dxf" }) : null; }   /* ZIP: DXF único (model em escala real + um layout por folha) + CTB + LEIA-ME (js/arqcad.js) */
+    if (formato === "cad") { var CD = dep("ArqCad", "./arqcad.js"); return CD ? CD.zip(r, { dxfNome: nomeArquivo(r.cliente, nomeJogo(r), r.revisao) + ".dxf" }) : null; }   /* ZIP: DXF único (model em escala real + um layout por folha) + CTB + LEIA-ME (js/arqcad.js) */
     return null;
   }
 
@@ -1125,9 +1204,9 @@
     return { lista: I.listarAmbientes(dados, sit.depois), avisos: av };
   }
 
-  var ArqPranchas = { VERSAO: 1, gerar: gerar, gerarExecutiva: gerarExecutiva, proximoNumero: proximoNumero, nomeArquivo: nomeArquivo, arquivosPorFolha: arquivosPorFolha, zipDasFolhas: zipDasFolhas, JOGO_LEGAL: JOGO_LEGAL, aplicarJogo: aplicarJogo, ambientesInteriores: ambientesInteriores, exportar: exportar, configPadrao: configPadrao, normalizarConfig: normalizarConfig, paraDxf: paraDxf, CONJUNTOS: CONJUNTOS, ROTULO_CONJUNTO: ROTULO_CONJUNTO, FORMATOS: FORMATOS_OK,
+  var ArqPranchas = { VERSAO: 1, gerar: gerar, gerarExecutiva: gerarExecutiva, proximoNumero: proximoNumero, nomeArquivo: nomeArquivo, nomeJogo: nomeJogo, arquivosPorFolha: arquivosPorFolha, zipDasFolhas: zipDasFolhas, JOGO_LEGAL: JOGO_LEGAL, aplicarJogo: aplicarJogo, ambientesInteriores: ambientesInteriores, exportar: exportar, configPadrao: configPadrao, normalizarConfig: normalizarConfig, paraDxf: paraDxf, CONJUNTOS: CONJUNTOS, ROTULO_CONJUNTO: ROTULO_CONJUNTO, FORMATOS: FORMATOS_OK,
     _cad: paraCaderno,
-    _int: { K_FOTO: K_FOTO, argsPlanta: argsPlanta, argsIso: argsIso, situacoes: situacoes, estadoSem: estadoSem, idsPorStatus: idsPorStatus, escolherFormatoEscala: escolherFormatoEscala, caixaPlano: caixaPlano, blocosNotas: blocosNotas } };
+    _int: { K_FOTO: K_FOTO, argsPlanta: argsPlanta, argsIso: argsIso, situacoes: situacoes, estadoSem: estadoSem, idsPorStatus: idsPorStatus, escolherFormatoEscala: escolherFormatoEscala, caixaPlano: caixaPlano, blocosNotas: blocosNotas, temasDosBlocos: temasDosBlocos, juntarPavimentos: juntarPavimentos } };
   global.ArqPranchas = ArqPranchas;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqPranchas;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

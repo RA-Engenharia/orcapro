@@ -125,8 +125,8 @@
       if (K.exige.saidas.exige) {
         var fontesS = sai.map(function (s) { return s.interno; }).filter(Boolean);
         if (!fontesS.length) {
-          p("INC_SAI_SEM_SAIDA", "critico", "A", nomePav(ip) + " sem saída", ip === 0 ? "Nenhuma porta em parede externa: o pavimento não tem saída para o exterior." : "Nenhuma escada (ambiente \"Escada\" ou escada modelada) chega a este pavimento: a distância até a saída não pôde ser medida.", "CBMMG IT 08 5.5", L.ambientes.filter(function (a) { return a.pav === ip; }).map(function (a) { return a.id; }).slice(0, 4),
-            (function () { var opsS0 = ip === 0 ? portaNova(L, { pav: ip, id: "-" }, null) : []; return opsS0.length ? [{ id: "porta0", texto: "Lançar a porta de saída (0,90 m, abrindo para fora) numa parede externa, com a placa e a luminária", ops: comSinalizacao(opsS0) }] : [nota("sem", ip === 0 ? "Lance a porta de entrada numa parede externa (Arquitetura › Porta)." : "Modele a escada (ou o ambiente \"Escada\") que liga este pavimento à saída.")]; })());
+          p("INC_SAI_SEM_SAIDA", "critico", "A", nomePav(ip) + " sem saída", ip === L.acesso ? "Nenhuma porta em parede externa: o pavimento não tem saída para o exterior." : "Nenhuma escada (ambiente \"Escada\" ou escada modelada) chega a este pavimento: a distância até a saída não pôde ser medida." + (L.portasAltas.some(function (x) { return x.pav === ip; }) ? " A porta para fora daqui dá para uma sacada; se der para a rua, marque-a como entrada em Dados da edificação." : ""), "CBMMG IT 08 5.5", L.ambientes.filter(function (a) { return a.pav === ip; }).map(function (a) { return a.id; }).slice(0, 4),
+            (function () { var opsS0 = ip === L.acesso ? portaNova(L, { pav: ip, id: "-" }, null) : []; return opsS0.length ? [{ id: "porta0", texto: "Lançar a porta de saída (0,90 m, abrindo para fora) numa parede externa, com a placa e a luminária", ops: comSinalizacao(opsS0) }] : [nota("sem", ip === L.acesso ? "Lance a porta de entrada numa parede externa (Arquitetura › Porta)." : "Modele a escada (ou o ambiente \"Escada\") que liga este pavimento à saída.")]; })());
         } else {
           var dS = G.distancias(Rd, fontesS);
           /* ambiente sem caminho até a saída */
@@ -140,19 +140,19 @@
           });
           /* distância máxima de caminhamento (Tabela 5) */
           var maisL = G.maisLonge(Rd, dS, function (c) { return !!ambPor[Rd.amb[c]]; }), nSai = sai.length;
-          var DM = R.distanciaMaxima({ tipo: K.tipo.tipo, divisao: K.divisao || "D-1", terreo: ip === 0, varias: nSai >= 2, chuveiros: K.chuveiros, deteccao: K.deteccao });
+          var DM = R.distanciaMaxima({ tipo: K.tipo.tipo, divisao: K.divisao || "D-1", terreo: ip === L.acesso, varias: nSai >= 2, chuveiros: K.chuveiros, deteccao: K.deteccao });
           var distOk = true;
           if (maisL && DM && maisL.d > DM.valor + 1e-6) {
             distOk = false;
-            var aW = ambPor[maisL.amb], opsS = portaNova(L, aW, maisL.p);
+            var aW = ambPor[maisL.amb], opsS = ip === L.acesso ? portaNova(L, aW, maisL.p) : [];
             p("INC_SAI_DISTANCIA", "critico", "A", nomePav(ip) + ": caminhamento de " + f2(maisL.d) + " m até a saída (máximo " + DM.valor + " m)", "O ponto mais distante (em \"" + (aW ? aW.nome : "?") + "\") fica a " + f2(maisL.d) + " m de percurso da saída mais próxima; a Tabela 5 dá " + DM.valor + " m para edificação tipo " + DM.tipo + " (" + K.tipo.fonte + "), " + DM.linha + ", " + DM.coluna + ". A malha mede até ~5 % a mais que a geodésica (lado seguro)." + (K.tipo.informado ? "" : " TRRF e compartimentação não informados: tipo assumido."), DM.fonte, [maisL.amb].concat(sai.map(function (s) { return s.id; }).filter(function (x) { return !/^escada:/.test(x); })),
               (opsS.length ? [{ id: "saida", texto: "Acrescentar uma saída para o exterior perto do ponto (decisão do RT), com a placa e a luminária", ops: comSinalizacao(opsS) }] : []).concat([nota("dist", "Ou: prever detecção (IT 14) / chuveiros (IT 18), que aumentam o limite da Tabela 5, e informar em Dados da edificação.")]));
           }
           /* número de saídas (Tabela 6) */
           var NS = K.divisao ? R.saidas(K.divisao, K.altura) : null;
-          if (NS && !NS.pendente && ip === 0 && nSai < NS.n) {
+          if (NS && !NS.pendente && ip >= L.acesso && nSai < NS.n) {
             var podeF = NS.dispensavelAte36 && K.altura <= 36 && distOk;
-            var aF = maisL ? ambPor[maisL.amb] : null, opsN = portaNova(L, aF, maisL ? maisL.p : null);
+            var aF = maisL ? ambPor[maisL.amb] : null, opsN = ip === L.acesso ? portaNova(L, aF, maisL ? maisL.p : null) : [];   /* em cima, a segunda saída é outra escada: porta para fora cairia no vazio */
             p("INC_SAI_NUM_SAIDAS", podeF ? "medio" : "critico", "A", nomePav(ip) + ": " + nSai + " saída(s) — a Tabela 6 pede " + NS.n + " (" + NS.escada + ")", "Divisão " + K.divisao + " até " + (K.altura <= 12 ? "12" : "30") + " m: " + NS.n + " saída(s), escada " + NS.escada + "." + (podeF ? " A nota F permite desconsiderar o número mínimo até 36 m quando as distâncias e as UP são atendidas (atendidas aqui) — fica como aviso." : ""), NS.fonte, sai.map(function (s) { return s.id; }),
               (opsN.length ? [{ id: "saida2", texto: "Acrescentar a segunda saída para o exterior, com a placa e a luminária", ops: comSinalizacao(opsN) }] : []).concat([nota("ns", "Crie a saída/escada adicional em lado oposto (≥ 10 m da outra).")]));
           }
@@ -308,7 +308,7 @@
         else {
           var lum = L.luminariasEm.filter(function (l) { return l.pav === ip; });
           var opsLum = null, opsL = function () { if (!opsLum) opsLum = gerar(["luminaria"]); return opsLum; };
-          var alvoL = Rd.lista.filter(function (c) { var a = ambPor[Rd.amb[c]]; return a && !A.SEM_LUZ[a.tipo.id]; });
+          var alvoL = Rd.lista.filter(function (c) { var a = ambPor[Rd.amb[c]]; return a && !A.semLuz(a); });
           if (!lum.length) p("INC_ILUM_AUSENTE", "critico", "A", nomePav(ip) + " sem iluminação de emergência", "A coluna \"Iluminação de Emergência\" do Anexo A exige o sistema (" + K.exige.iluminacao.fonte + ").", "CBMMG IT 01 Anexo A; IT 13", [], [{ id: "lancar", texto: "Lançar as luminárias de emergência", ops: opsL() }]);
           else {
             /* IT 13 5.4 — "a distância máxima entre dois pontos de iluminação de aclaramento deve ser de 15 m ponto a ponto" (revisão 21/10/2026).
@@ -378,7 +378,7 @@
         if (fontesS2.length) {
           var dS2 = G.distancias(Rd, fontesS2), mx = 0; celAmb.forEach(function (c) { if (isFinite(dS2[c])) mx = Math.max(mx, dS2[c]); });
           var isen = R.SIN.isencao(), raioO = R.SIN.orientacao().valor;
-          if (ip === 0 && mx < isen.valor) p("INC_SIN_ISENCAO_TERREO", "info", "A", "Orientação da rota dispensada (percurso " + f2(mx) + " m < " + isen.valor + " m)", "Térreo com saída direta ao logradouro e percurso menor que 15 m: dispensa a sinalização de orientação, DESDE QUE a saída seja visível de todos os pontos (o motor não mede a visibilidade — conferir).", isen.fonte, [], [nota("vis", "Confira se a saída é visível de todo o pavimento; se não for, lance a orientação.")]);
+          if (ip === L.acesso && mx < isen.valor) p("INC_SIN_ISENCAO_TERREO", "info", "A", "Orientação da rota dispensada (percurso " + f2(mx) + " m < " + isen.valor + " m)", "Térreo com saída direta ao logradouro e percurso menor que 15 m: dispensa a sinalização de orientação, DESDE QUE a saída seja visível de todos os pontos (o motor não mede a visibilidade — conferir).", isen.fonte, [], [nota("vis", "Confira se a saída é visível de todo o pavimento; se não for, lance a orientação.")]);
           else {
             var rota = Rd.lista.filter(function (c) { var a = ambPor[Rd.amb[c]]; return a && (A.ROTA[a.tipo.id] || sai.some(function (s) { return s.amb && s.amb.id === a.id; })); });
             var sinais = pl.filter(function (q) { return q.funcao === "saida" || q.funcao === "orientacao"; });

@@ -100,9 +100,13 @@
     if (/ d2-(tit-tx|tit-esc|leg-tit|leg-tx|amb-leg-tit|amb-leg-tx) /.test(c)) return "titulo";
     return "resto";
   }
-  function texto(alturaPx, cls) {
+  /* mm (opcional) = a altura da letra no papel. MODELO DE VISTA PRONTO com letra miúda (cota de 1,8 mm): some no mesmo zoom em que a de 2,5 mm some, e não antes; senão, com a casa
+     inteira na tela, sobravam as linhas de cota sem o número */
+  var LETRA_MM = 2.5;
+  function texto(alturaPx, cls, mm) {
     var h = +alturaPx, tp = classeTexto(cls);
     var min = tp === "nome" ? MIN_NOME : tp === "cota" ? MIN_COTA : tp === "titulo" ? MIN_NOME : tp === "anotacao" ? MIN_ANOT : MIN_RESTO;
+    if (mm > 0 && mm < LETRA_MM && tp !== "anotacao") min *= Math.max(0.6, mm / LETRA_MM);
     if (!(h > 0)) return { visivel: false, opacidade: 0, tipo: tp };
     if (h >= min + FADE) return { visivel: true, opacidade: 1, tipo: tp };
     if (h < min) return { visivel: false, opacidade: 0, tipo: tp };
@@ -174,6 +178,8 @@
         rect.style.fill = "var(--d2-tinta,#000000)"; rect.setAttribute("fill-opacity", "0"); rect.setAttribute("stroke", "none");
         p.insertBefore(rect, p.firstChild);
       }
+      if (p._pzT === ef.tom && p._pzL === ef.linha) continue;   /* o mesmo passo de hachura: nada a escrever (chamado a cada quadro do zoom) */
+      p._pzT = ef.tom; p._pzL = ef.linha;
       rect.setAttribute("fill-opacity", String(ef.tom));
       ls = p.querySelectorAll("line, path");
       for (j = 0; j < ls.length; j++) ls[j].style.strokeOpacity = ef.linha;
@@ -190,7 +196,7 @@
         t.setAttribute("data-pz-h", String(h0));
       }
       h0 = parseFloat(h0); if (!(h0 > 0)) continue;
-      r = texto(h0 * scr, t.getAttribute("class"));
+      r = texto(h0 * scr, t.getAttribute("class"), opc.modelo ? h0 * 1000 / esc : 0);
       var ds = r.visivel ? "" : "none", op = r.visivel && r.opacidade < 1 ? String(r.opacidade) : "";
       if (t._pzD !== ds) { t._pzD = ds; t.style.display = ds; }   /* só escreve o que mudou (o zoom chama isto a cada quadro) */
       if (t._pzO !== op) { t._pzO = op; t.style.opacity = op; }

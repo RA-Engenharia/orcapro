@@ -132,7 +132,7 @@
     "nova-vista", "lado-a-lado", "vistas", "max-3d", "janela-3d", "paineis", "tamanho-ui", "pele-revit",
     "render-ia", "acabamento-ia", "galeria-ia", "render-fisico", "cena", "unreal", "apresentar-reforma",
     "elevacao-vista", "elevacao-interior", "planta-forro", "planta-estrutural", "planta-nova", "chamada-detalhe", "detalhe-area", "vista-desenho", "duplicar-vista",
-    "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
+    "visual-pronto", "modelos-vista", "vg-vista", "estilos-objeto", "cores-categoria", "cores-categoria-paleta", "navegador-org", "tabela-quantidades", "levantamento-material",
     /* Folhas e exportação técnica */
     "nova-folha", "posicionar-vista", "revisoes-folha", "lista-folhas", "lista-vistas", "exportar-dxf", "exportar-dwg", "pdf-lote", "plotar", "pdf-folha",
     "construir-demolir", "tabela-demolicao", "tabela-cobertura", "tabela-construcao", "tabela-esquadrias",
@@ -164,7 +164,7 @@
 
   /* ARQUITETURA & CIVIL */
   def("civil", [
-    "parede", "porta", "janela", "cobertura", "tipos-parede", "modelar-ia", "forro", "escada", "escada-u", "rampa",
+    "parede", "porta", "janela", "cobertura", "tipos-parede", "modelar-ia", "forro", "esc-auto", "esc-folhas", "escada", "escada-u", "rampa",
     "telhado-borda", "telhado-unir", "juntas-parede", "fechar-cantos",
     "ambiente", "separador-ambiente", "identificador-ambiente", "esquema-cores", "ambientes-3d",
     /* alvenaria */
@@ -263,7 +263,7 @@
     "hid-ligar-selecao", "hid-apagar-caminho", "hid-religar", "hid-apagar-tracado", "loucas-presas", "tracar-zero"]);
   def(["hidraulica", "eletrica"], ["verificar-sistemas", "desconexoes", "tabela-mep"]);
   /* CLIMATIZAÇÃO NATIV (27/12/2026, js/ventui.js): segue a licença de hidráulica, como o painel Climatização */
-  def("hidraulica", ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
+  def("hidraulica", ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"]);
 
   /* ELÉTRICA & DADOS */
   def("eletrica", ["eletroduto", "ele-perfil", "dispositivo-eletrico", "luminaria-mep", "quadro-eletrico", "eletrocalha"]);
@@ -277,8 +277,8 @@
   def("eletrica", ["ele-alim", "ele-quadro-alim", "ele-curto", "ele-capacitor", "ele-subestacao", "ele-aterramento", "ele-spda", "ele-spda-risco", "ele-fv", "ele-cab"]);
   /* INCÊNDIO E ACESSIBILIDADE (js/incacsui.js, 21/10/2026): o incêndio é de arquitetura, da hidráulica (extintor, hidrante) e da elétrica
      (luminária de emergência); a acessibilidade é de arquitetura */
-  def(["civil", "hidraulica", "eletrica"], ["inc-dados", "inc-lancar", "inc-auditar"]);
-  def("civil", ["acs-auditar"]);
+  def(["civil", "hidraulica", "eletrica"], ["proj-legal", "inc-dados", "inc-lancar", "inc-alarme", "inc-folhas", "inc-auditar"]);
+  def("civil", ["acs-banheiro", "acs-folhas", "acs-auditar"]);
 
   /* METÁLICA & MECÂNICA — o içamento inteiro mora aqui (pedido do Rogério) */
   def("metalica", ["peso-pecas", "peso-coletar", "peso-tipo", "peso-relatorio",

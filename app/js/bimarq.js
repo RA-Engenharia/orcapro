@@ -321,7 +321,14 @@
   function regraEscada(v) { return /blondel/i.test(String(v == null ? "" : v)) ? "blondel" : "revit"; }
   /* P9 — as formas da escada: reta, em L (patamar de canto) e em U (patamar
      de meia-volta, o segundo lance volta paralelo ao primeiro) */
-  var FORMAS_ESCADA = { reta: "Reta", L: "Em L (patamar de canto)", U: "Em U (patamar de meia-volta)" };
+  var FORMAS_ESCADA = { reta: "Reta", L: "Em L (patamar de canto)", U: "Em U (patamar de meia-volta)",
+    /* as formas do js/escadaformas.js (sem o módulo carregado, a escada pedida nelas não sai: nunca vira reta calada) */
+    retaP: "Reta com patamar", tres: "Três lances (dois patamares)", leque: "Em L com degraus em leque", caracol: "Caracol (coluna no centro)", helicoidal: "Helicoidal (vazio no centro)" };
+  function Formas() {
+    if (global.EscadaFormas) return global.EscadaFormas;
+    if (typeof require === "function") { try { return require("./escadaformas.js"); } catch (e) {} }
+    return null;
+  }
   /* famílias GEOMÉTRICAS: os campos e um valor de partida. Medidas em METROS.
      O perfil COMERCIAL de aço (W, C, L, HSS) vem do js/perfisaco.js (catálogo
      AISC) e chega aqui como uma destas formas + `cat` (o nome). */
@@ -630,7 +637,7 @@
    * POSITIVO = para a DIREITA de quem anda no sentido do caminho. O corrimão
    * é uma barra paralela ao caminho, na altura dele acima da linha de base;
    * o comprimento dele vai para o orçamento (m de corrimão). */
-  var CAMPOS_CORRIMAO = ["c1Altura", "c1Desloc", "c2Altura", "c2Desloc"];
+  var CAMPOS_CORRIMAO = ["c1Altura", "c1Desloc", "c2Altura", "c2Desloc", "cProlonga"];
   /* desloca uma polilinha {x,y,z} de lado (no plano), vértice a vértice pela
      bissetriz — os cantos continuam fechados */
   function deslocarPolilinha(pts, d) {
@@ -655,6 +662,11 @@
     r.guarda.par.deslocCaminho = r6(num(o.deslocCaminho, 0));
     return r;
   }
+  /* PROLONGAMENTO do corrimão (NBR 9050 6.9.3: 0,30 m na horizontal, antes do início e depois do fim, sem ocupar a circulação) */
+  function prolongada(ln, q) {
+    function ponta(a, b) { var dx = a.x - b.x, dz = a.z - b.z, L = Math.sqrt(dx * dx + dz * dz) || 1; return { x: r6(a.x + dx / L * q), y: a.y, z: r6(a.z + dz / L * q) }; }
+    return [ponta(ln[0], ln[1])].concat(ln, [ponta(ln[ln.length - 1], ln[ln.length - 2])]);
+  }
   function corrimaosGuarda(c, o) {
     if (!c || !o) return c;
     var par = c.guarda.par, lista = [], tot = 0, X = c._exato || null;
@@ -663,6 +675,7 @@
       var h = num(par["c" + j + "Altura"], 0); if (!(h >= 0.3 && h <= 2)) return;
       /* o caminho do corrimão: o da peça (já deslocada pelo guardaDeslocada) mais o deslocamento lateral dele */
       var ln = deslocarPolilinha(c.guarda.pts, num(par["c" + j + "Desloc"], 0));
+      if (num(par.cProlonga, 0) > 0.01 && ln.length > 1) ln = prolongada(ln, num(par.cProlonga, 0));
       for (var i = 0; i + 1 < ln.length; i++) {
         var a = ln[i], b = ln[i + 1], L = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
         lista.push({ n: j, a: { x: a.x, y: r6(a.y + h), z: a.z }, b: { x: b.x, y: r6(b.y + h), z: b.z } }); tot += L;
@@ -672,6 +685,44 @@
     c.guarda.corrimaos = lista;
     c.medidas.comprimentoCorrimao = r4(tot);
     if (X && X.medidas) X.medidas.comprimentoCorrimao = tot;
+    return c;
+  }
+
+  /* GUARDA-CORPO COMPLETO (escada e rampa colocadas pelo automático): balaústres com vão-luz de até 11 cm (NBR 14718 4.4.2.1; a IT 08 5.8.1.4 a pede que uma
+     esfera de 15 cm não passe), travessa de baixo, e o lado da parede só com corrimão e suporte. Campos só quando pedidos: o guarda-corpo salvo sai igual.
+     par.balaustre = vão-luz (m) · par.soCorrimao = true (sem montante) · par.lado = 1|-1 (de que lado do caminho está a parede, para o suporte) */
+  var D_BALAUSTRE = 0.0127;
+  function completaGuarda(c, o) {
+    if (!c || !o) return c; var par = c.guarda.par, X = c._exato, tot = 0, i, k;
+    /* guia de balizamento (NBR 9050, 6.6.2.8 e 6.6.3): mureta baixa na borda da rampa sem parede, para a roda não cair */
+    if (num(o.guia, 0) > 0) { par.guia = r6(o.guia); c.guarda.guias = []; for (i = 0; i + 1 < c.guarda.pts.length; i++) { var ga = c.guarda.pts[i], gb = c.guarda.pts[i + 1]; if (Math.abs(gb.x - ga.x) + Math.abs(gb.z - ga.z) > 0.02) c.guarda.guias.push({ a: { x: ga.x, y: r6(ga.y + par.guia / 2), z: ga.z }, b: { x: gb.x, y: r6(gb.y + par.guia / 2), z: gb.z } }); } }
+    if (o.soCorrimao) {
+      par.soCorrimao = true; par.lado = num(o.lado, 1) < 0 ? -1 : 1; c.guarda.montantes = []; c.guarda.corrimao = []; var sup = [];
+      arr(c.guarda.corrimaos).forEach(function (q) {
+        var dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, L = Math.sqrt(dx * dx + dz * dz), n = Math.max(1, Math.round(L / 1.0)); if (L < 0.2) return;
+        for (k = 0; k < n; k++) { var f = (k + 0.5) / n, x = q.a.x + dx * f, z = q.a.z + dz * f, y = q.a.y + (q.b.y - q.a.y) * f, w = 0.10 * par.lado; sup.push({ a: { x: r6(x), y: r6(y), z: r6(z) }, b: { x: r6(x - dz / L * w), y: r6(y - 0.05), z: r6(z + dx / L * w) } }); }
+      });
+      c.guarda.suportes = sup; c.area = 0; c.medidas.area = 0; c.medidas.montantes = 0; c.medidas.comprimentoMontantes = 0; if (X) { X.area = 0; if (X.medidas) { X.medidas.area = 0; X.medidas.comprimentoMontantes = 0; } }
+      return c;
+    }
+    var vl = num(o.balaustre, 0); if (!(vl >= 0.05 && vl <= 0.2)) return c;
+    par.balaustre = r6(vl); var B = [], T = [], alt = par.altura, pts = c.guarda.pts, M = c.guarda.montantes, sm = par.secMontante;
+    for (i = 0; i + 1 < pts.length; i++) {
+      var a = pts[i], b = pts[i + 1], hx = b.x - a.x, hz = b.z - a.z, Lh = Math.sqrt(hx * hx + hz * hz); if (Lh < 0.02) continue;
+      T.push({ a: { x: a.x, y: r6(a.y + 0.10), z: a.z }, b: { x: b.x, y: r6(b.y + 0.10), z: b.z } });
+      var nd = Math.max(1, Math.ceil(Math.sqrt(hx * hx + hz * hz + (b.y - a.y) * (b.y - a.y)) / par.espac - 1e-9)), Lm = Lh / nd, livre = Lm - sm, nb = Math.max(0, Math.ceil((livre - vl) / (vl + D_BALAUSTRE) - 1e-9)), vz = (livre - nb * D_BALAUSTRE) / (nb + 1);   /* ⚠ todos os vãos iguais, contados da face do montante: dividir de eixo a eixo deixava 11,2 cm onde a norma aceita 11 */
+      for (var m = 0; m < nd; m++) for (k = 1; k <= nb; k++) { var f = (m * Lm + sm / 2 + k * vz + (k - 0.5) * D_BALAUSTRE) / Lh; B.push({ x: r6(a.x + hx * f), y: r6(a.y + (b.y - a.y) * f + 0.10), z: r6(a.z + hz * f) }); }
+    }
+    /* o corrimão de 0,92 e 0,70 m é preso no montante, por baixo do tubo: a mão corre sem interrupção. Sem isto ele flutuava a 4 cm da guarda, no 3D e no detalhe */
+    var S = []; if (arr(c.guarda.corrimaos).length) M.forEach(function (m) {
+      var de = {}; c.guarda.corrimaos.forEach(function (q) {
+        var dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, L2 = dx * dx + dz * dz; if (L2 < 0.0025) return; var t = ((m.x - q.a.x) * dx + (m.z - q.a.z) * dz) / L2; if (t < -0.02 || t > 1.02) return;
+        var x = q.a.x + dx * t, z = q.a.z + dz * t, y = q.a.y + (q.b.y - q.a.y) * t, D = Math.sqrt((x - m.x) * (x - m.x) + (z - m.z) * (z - m.z)); if (D < 0.03 || D > 0.12 || y < m.y || y > m.y + alt || de[q.n]) return;
+        de[q.n] = 1; S.push({ a: { x: r6(x), y: r6(y - 0.015), z: r6(z) }, b: { x: m.x, y: r6(y - 0.05), z: m.z } });
+      });
+    });
+    if (S.length) c.guarda.suportes = S;
+    c.guarda.balaustres = B; c.guarda.travessas = T; tot = B.length * (alt - 0.10); c.medidas.balaustres = B.length; c.medidas.comprimentoBalaustres = r4(tot); if (X && X.medidas) X.medidas.comprimentoBalaustres = tot;
     return c;
   }
 
@@ -808,7 +859,7 @@
       var C = limparPontos(c.contorno), self = this, bons = [], avisos = [];
       arr(c.furos).forEach(function (f, i) {
         var vf = self.validarFuro(C, f && f.pts, bons);
-        if (vf.ok) bons.push({ pts: vf.pts.map(ptObj) }); else avisos.push("furo " + (i + 1) + " ignorado: " + vf.motivo);
+        if (vf.ok) { var fb = { pts: vf.pts.map(ptObj) }; if (f.de != null) fb.de = f.de; bons.push(fb); } else avisos.push("furo " + (i + 1) + " ignorado: " + vf.motivo);
       });
       c.furos = bons;
       var aC = Math.abs(areaSinal(C)), aF = 0, per = perimetro(C);
@@ -1011,11 +1062,17 @@
     escada: function (par) {
       par = clone(par || {});
       if (!fin(par.x) || !fin(par.z) || !fin(par.ang)) return null;
+      /* escada colocada pelo programa: mudou o desnível, o número de degraus e o piso são refeitos pela norma (js/escadaformas.js degraus) */
+      if (par.autoNorma && Formas()) { var dgN = Formas().degraus(par.desnivel); if (dgN.ok && (dgN.n !== par.n || Math.abs(dgN.p - num(par.piso, 0)) > 1e-6)) { par.n = dgN.n; par.piso = dgN.p; delete par.k1; } }
       var W = num(par.largura, 1.0), t = num(par.espessura, 0.12), base = num(par.base, 0);
       if (!(W >= 0.6 && W <= 4) || !(t >= 0.06 && t <= 0.4)) return null;
       var calc = this.escadaCalc(par.desnivel, { n: par.n, emax: par.emax, pmin: par.pmin, piso: par.piso, tipoId: par.tipoId, larguraMin: par.larguraMin, largura: W, regra: par.regra });
       if (!calc.ok) return null;
-      var n = calc.n, e = calc.e, p = calc.p, forma = FORMAS_ESCADA[par.forma] ? par.forma : "reta";
+      var n = calc.n, e = calc.e, p = calc.p, forma = FORMAS_ESCADA[par.forma] ? par.forma : "reta", EF = Formas();
+      if (forma !== "reta" && forma !== "L" && forma !== "U") {
+        var cf = EF ? EF.escada(this, par, calc, W, t, base, exato) : null; if (!cf) return null;
+        return this.fecharEscada(cf, par);
+      }
       var k1 = n, k2 = 0, g = par.giro === "esquerda" ? -1 : 1;
       if (forma !== "reta") {
         if (n < 4) return null;
@@ -1106,6 +1163,18 @@
       if (pp.revPiso) { mx.volRevPiso = r6(areaPiso * pp.revPiso); X.volRevPiso = areaPiso * pp.revPiso; }
       if (pp.revEspelho) { mx.volRevEspelho = r6(areaEspelho * pp.revEspelho); X.volRevEspelho = areaEspelho * pp.revEspelho; }
       exato(c, { area: areaPiso, volume: vol, medidas: X });
+      /* material, k1 próprio, vão na laje e modelo: só quando informados */
+      ["material", "abrirLaje", "modelo", "autoNorma"].forEach(function (k) { if (par[k] != null && par[k] !== "" && par[k] !== "concreto") pp[k] = clone(par[k]); });
+      return this.fecharEscada(c, par);
+    },
+    /* o que toda forma de escada tem no fim: corpo leve, vão da laje de cima (com as bordas que pedem guarda-corpo) e as restrições de nível */
+    fecharEscada: function (c, par) {
+      var EF = Formas(), pp = c.escada.par;
+      if (EF && (pp.material === "aco" || pp.material === "madeira")) EF.leve(c, true);
+      if (EF && pp.abrirLaje) {
+        var vao = EF.abertura(c);
+        if (vao) { c.escada.vao = vao; var bs = EF.bordas(c, vao); Object.keys(bs).forEach(function (k) { c.escada.caminhos[k] = bs[k]; }); }
+      }
       if (par.nivelId != null) c.nivelId = String(par.nivelId);
       /* P1-B: Nível base/superior + deslocamentos (o desnível sai dos níveis) */
       if (par.restricoes) this.restringir(c, par.restricoes, par.niveis);
@@ -1140,14 +1209,14 @@
         cor.push({ a: { x: a.x, y: r6(a.y + alt), z: a.z }, b: { x: b.x, y: r6(b.y + alt), z: b.z } });
         caixaPt(a, a.y); caixaPt(a, a.y + alt); caixaPt(b, b.y); caixaPt(b, b.y + alt);
       }
-      return corrimaosGuarda(exato({
+      return completaGuarda(corrimaosGuarda(exato({
         tipo: "guarda", ifc: "IFCRAILING", b2: 1,
         cx: r6((bb.x0 + bb.x1) / 2), cz: r6((bb.z0 + bb.z1) / 2), cy: r6((bb.y0 + bb.y1) / 2),
         comprimento: r6(Math.max(sm, bb.x1 - bb.x0)), espessura: r6(Math.max(sm, bb.z1 - bb.z0)), altura: r6(Math.max(0.01, bb.y1 - bb.y0)), rotY: 0,
         guarda: { par: { altura: alt, espac: esp, secMontante: sm, secCorrimao: sc }, pts: pts, montantes: mont, corrimao: cor },
         area: r4(comp * alt), volume: 0,
         medidas: { comprimento: r4(comp), un: 1, area: r4(comp * alt), montantes: mont.length, comprimentoMontantes: r4(mont.length * alt) }
-      }, { area: comp * alt, medidas: { comprimento: comp, area: comp * alt, comprimentoMontantes: mont.length * alt } }), o);
+      }, { area: comp * alt, medidas: { comprimento: comp, area: comp * alt, comprimentoMontantes: mont.length * alt } }), o), o);
     },
     recalcGuarda: function (c) {
       var g = c.guarda || {}, host = g.host, n = this.guarda(g.pts, g.par || {});
@@ -1302,6 +1371,7 @@
     paraOp: function (c) {
       var o = clone(c);
       delete o.uniao; delete o.topo; delete o.juntas; delete o.faces; delete o.medidasCamadas; delete o.recuoIni; delete o.recuoFim;
+      if (o.tipo === "laje" && arr(o.furos).some(function (f) { return f && f.de != null; })) o.furos = o.furos.filter(function (f) { return !(f && f.de != null); });   /* o vão da escada é derivado dela */
       delete o.alturaEfetiva; delete o.avisoNivel; delete o.v1Migrado;   /* P1-B: derivados do replay */
       /* P4: o que vem de OUTRA op (unir geometria, fixar, pintar) e o que se deriva dela */
       delete o.geoUnioes; delete o.uniaoGeo; delete o.cortesFace; delete o.fixo; delete o.pinturas; delete o.revests; delete o.divFaces; delete o.pinturasCalc; delete o.avisosUniao;
@@ -1836,6 +1906,7 @@
      * desconta os vãos é o BimEdit.qto/medidasDe, como sempre. */
     derivar: function (estado) {
       var cx = arr(estado && estado.caixas), self = this;
+      this.vaosDasEscadas(cx);
       cx.forEach(function (c) {
         if (!c || !c.b2) return;
         if (c.tipo === "laje" && c.contorno) self.recalcLaje(c);
@@ -1864,7 +1935,8 @@
           var es = porId[h.id], cams = es && es.tipo === "escada" && es.escada && es.escada.caminhos;
           if (!cams && es && es.tipo === "rampa" && es.rampa) cams = es.rampa.caminhos;   /* P9: guarda-corpo da rampa */
           if (!cams) { fora[c.id] = 1; return; }
-          var cam = cams[h.lado] || cams[Object.keys(cams)[num(h.ordem, 0)]];
+          var cam = cams[h.lado] || (/^vao/.test(String(h.lado)) ? null : cams[Object.keys(cams)[num(h.ordem, 0)]]);
+          if (!cam && /^vao/.test(String(h.lado))) { fora[c.id] = 1; return; }   /* a borda do vão da laje deixou de existir (o vão encolheu): o guarda-corpo dela sai, não pula para outro lado */
           if (cam) c.guarda.pts = clone(cam);
         }
         self.recalcGuarda(c);
@@ -1873,6 +1945,7 @@
         estado.caixas = cx = cx.filter(function (c) { return !(c && fora[c.id]); });
         estado.guardasOrfaos = Object.keys(fora).length;
       }
+      if (Formas() && estado) Formas().seguir(estado);   /* o piso tátil anda com a escada */
       if (P9() && estado) P9().fimDerivar(estado);   /* P9 — GANCHO: "Marca da localização da coluna" pelos eixos */
       /* ⚠ CANTO ABERTO (17/12/2026): parede que nasceu sem a marca do modelador (Parede com o modelador desligado,
          projeto gerado por retângulo, obra antiga) ia de eixo a eixo e deixava no canto externo um dente de meia
@@ -1913,6 +1986,41 @@
       /* P4-B: UNIR GEOMETRIA — depois das paredes prontas (o recorte usa as fatias delas) */
       this.descontarUnioes(estado);
       return estado;
+    },
+
+    /* VÃO DA ESCADA NA LAJE DE CIMA — como o furo do ralo: DERIVADO da escada a cada replay, nunca gravado na op da laje. Mudou o pé-direito, o vão, os
+       patamares e o guarda-corpo mudam juntos; apagou a escada (ou Ctrl+Z), a laje volta inteira. Só corta a escada que pediu (par.abrirLaje).
+       ⚠ Vão que pega viga ou pilar NÃO corta (escada.vaoAviso diz qual): cortar laje estrutural por cima de viga é decisão do calculista. */
+    vaosDasEscadas: function (cx) {
+      var self = this, EF = Formas(); if (!EF) return;
+      cx.forEach(function (c) { if (c && c.tipo === "laje" && arr(c.furos).some(function (f) { return f && f.de != null; })) c.furos = c.furos.filter(function (f) { return !(f && f.de != null); }); });
+      cx.forEach(function (c) {
+        if (!c || !c.b2 || c.tipo !== "escada" || !c.escada || !c.escada.par || !c.escada.par.abrirLaje) return;
+        self.recalcEscada(c); var V = c.escada.vao; delete c.escada.vaoAviso; if (!V) return;
+        var r = self.vaoNaLaje(cx, c, V); c.escada.vaoLajes = r.lajes.map(function (l) { return l.id; });
+        if (r.conflitos.length) { c.escada.vaoAviso = r.conflitos.map(function (q) { return q.texto; }).join("; "); c.escada.vaoLajes = []; return; }
+        r.lajes.forEach(function (l) { (l.furos = l.furos || []).push({ pts: clone(V), de: String(c.id) }); });
+      });
+    },
+    /* as lajes que o vão atravessa e o que impede o corte. A laje cortada é a que está na faixa entre o piso de chegada e a altura livre de 2,10 m */
+    vaoNaLaje: function (cx, c, V) {
+      var self = this, par = c.escada.par, topo = num(par.base, 0) + num(par.desnivel, 0), F = V.map(function (q) { return [q.x, q.z]; }), out = { lajes: [], conflitos: [] };
+      arr(cx).forEach(function (l) {
+        if (!l || l === c || l.id != null && String(l.id) === String(c.id)) return; var y0 = num(l.cy, 0) - num(l.altura, 0) / 2, y1 = num(l.cy, 0) + num(l.altura, 0) / 2;
+        if (l.tipo === "laje" && l.contorno) {
+          if (y1 > topo + 0.06 || y1 < topo - 0.80 || y0 < num(par.base, 0) + 0.5) return; var C = limparPontos(l.contorno);
+          if (!F.some(function (p) { return dentro(p, C); }) && !C.some(function (p) { return dentro(p, F); }) && !arestasCruzam(F, C)) return;
+          var vf = self.validarFuro(C, V, arr(l.furos).filter(function (f) { return !(f && f.de != null); }));
+          if (vf.ok) out.lajes.push(l); else out.conflitos.push({ id: l.id, tipo: "laje", texto: "vão da escada na laje " + l.id + ": " + vf.motivo });
+        } else if (l.tipo === "viga" || l.tipo === "pilar") {
+          if (y1 < num(par.base, 0) + 0.5 || y0 > topo + 0.06 || (l.tipo === "viga" && y1 < topo - 1.2)) return;
+          var f = frameDe(l), hx = num(l.comprimento, 0.2) / 2, hz = num(l.espessura, 0.2) / 2, s = l.perfil ? secao(l.perfil) : null; if (l.tipo === "pilar" && s && s.ok) { hx = s.larg / 2; hz = s.alt / 2; } else if (s && s.ok) hz = s.larg / 2;
+          hx = Math.max(0.01, hx - 0.01); hz = Math.max(0.01, hz - 0.01);   /* encostar na face da viga é apoio, não conflito */
+          var Q = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(function (q) { return [f.cx + q[0] * f.co + q[1] * f.si, f.cz - q[0] * f.si + q[1] * f.co]; });
+          if (Q.some(function (p) { return dentro(p, F); }) || F.some(function (p) { return dentro(p, Q); }) || arestasCruzam(F, Q)) out.conflitos.push({ id: l.id, tipo: l.tipo, texto: "o vão da escada pega " + (l.tipo === "viga" ? "a viga " : "o pilar ") + l.id });
+        }
+      });
+      return out;
     },
 
     /* camadas da parede → área e volume de cada uma (líquidos dos vãos).

@@ -174,7 +174,7 @@
     _guardarMinha: function (fam) {
       var u = usuario(); if (!u || !global.FamiliaUI || !FamiliaUI._ctx || !FamiliaUI._ctx.salvar) return false;
       var c = JSON.parse(JSON.stringify(fam)); c._escopo = { dono: u, registro: fam.id + "@u:" + u };
-      FamiliaUI._ixTarefa = null;   /* FLUIDEZ: o índice de obter() da tarefa cai (a família nova aparece na hora) */
+      if (FamiliaUI._esquecerPaleta) FamiliaUI._esquecerPaleta(); FamiliaUI._ixTarefa = null;   /* FLUIDEZ: o índice de obter() da tarefa cai (a família nova aparece na hora) */
       try { return !!FamiliaUI._ctx.salvar(c); } catch (e) { return false; }
     },
 

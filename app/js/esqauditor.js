@@ -64,7 +64,7 @@
   function auditar(o) {
     o = o || {};
     var R = RG(), EAm = EA(), EC = ECod(), K = EC.resolver(o.municipio), uso = EC.usoValido(o.uso), C = R.criterios(o.criterios, K), est = o.estado, aval = o.avaliarFam;
-    var L = EAm.leitura(est, aval), probs = [];
+    var L = EAm.leitura(est, aval), probs = [], exaus = null;
     function p(cod, grav, nivel, titulo, texto, pecas, solucoes) {
       probs.push({ tipo: cod, codigo: cod, gravidade: grav, nivel: nivel, nivelRotulo: R.rotuloNivel(nivel), titulo: titulo, texto: texto, pecas: arr(pecas).map(String), solucoes: arr(solucoes) });
     }
@@ -113,12 +113,17 @@
       if (!ids.length) {
         if (!def.janela.exige) return;
         if (banho) {
+          /* EXAUSTOR (29/12/2026, js/exaustauto.js): com o aparelho no modelo a falta de janela já está resolvida onde o código admite ventilação forçada. ⚠ Em Uberlândia,
+             residência unifamiliar, NÃO: o aviso do art. 51 fica, porque o exaustor sem o laudo e a ART não é aceito */
+          var XA = dep("ExaustAuto", "./exaustauto.js"), exa = XA ? ((exaus = exaus || XA.varrer({ estado: est, avaliarFam: aval })).filter(function (q) { return q.id === String(a.id); })[0] || {}).exaustor || [] : [], unif = K.sanitario && a.tipo.id !== "lavabo" && uso === "residencial_unifamiliar";
+          if (exa.length && !unif) return;
           var S = K.sanitario, ops1 = ext.length ? [{ id: "gerar", texto: "Lançar basculante na parede externa", ops: gerarPara(a.id) }] : [{ id: "nota-mec", texto: "Sem parede externa: especifique exaustor ou duto de ventilação no projeto." }];
+          if (XA && !exa.length) { var rx = XA.resolver({ estado: est, avaliarFam: aval, ambienteId: a.id, municipio: o.municipio }); if (rx.ok && rx.lote) ops1.push({ id: "exaustor", texto: "Colocar exaustor (" + rx.equipamento.modelo + ", " + rx.caminho.nome + ")", ops: rx.ops }); }
           if (S && a.tipo.id === "lavabo") {
             p("ESQ_BANHO_VENT", "aviso", S.nivel, "\"" + a.nome + "\" sem janela", "Lavabo sem abertura para fora: " + S.lavaboArtificial + " (" + K.sigla + ", art. " + S.artAbertura + ", parágrafo único). Especifique o duto/poço ou exaustor no projeto. " + S.duto + ".", [a.id], ops1);
           } else if (S && uso === "residencial_unifamiliar") {
             /* AVISO, não erro (revisão 21/10/2026): o art. 51, parágrafo único, VIII (LC 739/2022) aceita ventilação artificial com laudo + ART */
-            p("ESQ_BANHO_VENT", "aviso", "B", "\"" + a.nome + "\" sem janela para espaço descoberto", "Em residência unifamiliar o banheiro deve ter abertura para espaço descoberto (" + K.sigla + ", art. " + S.artAbertura + "); a ventilação indireta ou forçada por duto/chaminé do art. " + S.artIndireta + " é das edificações não residenciais e residenciais verticais. Sem janela, " + (S.laudoArtificial || "a ventilação artificial depende da Prefeitura") + ". " + S.confirmar + "; " + (S.seplan || "ponto a confirmar com a Prefeitura") + ".", [a.id],
+            p("ESQ_BANHO_VENT", "aviso", "B", "\"" + a.nome + "\" sem janela para espaço descoberto", "Em residência unifamiliar o banheiro deve ter abertura para espaço descoberto (" + K.sigla + ", art. " + S.artAbertura + "); a ventilação indireta ou forçada por duto/chaminé do art. " + S.artIndireta + " é das edificações não residenciais e residenciais verticais. Sem janela, " + (S.laudoArtificial || "a ventilação artificial depende da Prefeitura") + ". " + S.confirmar + "; " + (S.seplan || "ponto a confirmar com a Prefeitura") + "." + (exa.length ? " O exaustor já está no modelo; faltam o laudo e a ART." : ""), [a.id],
               ops1.concat([{ id: "nota-laudo", texto: "Se não houver parede externa: especifique o exaustor e anexe laudo técnico + ART da ventilação artificial (art. " + S.artAbertura + ", parágrafo único, VIII) e confirme com a Seplan." }]));
           } else if (S) {
             p("ESQ_BANHO_VENT", "aviso", S.nivel, "\"" + a.nome + "\" sem janela", "Sanitário sem abertura para fora: nesta edificação (" + (EC.USOS[uso] || uso) + ") o art. " + S.artIndireta + " admite ventilação indireta ou forçada. " + S.duto + ".", [a.id], ops1);

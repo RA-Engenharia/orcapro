@@ -7,6 +7,7 @@
  *                  medidos no modelo), TRRF, compartimentação, chuveiros, detecção, hidráulico, construção até 2005, projeto acessível
  *   inc-lancar     Lançar extintores, placas e luminárias de emergência (um lote; rodar de novo não duplica)
  *   inc-auditar    Auditar incêndio (CBMMG) — cada achado: o que é + Corrigir + Mostrar no 3D (js/problemacard.js)
+ *   acs-banheiro   Banheiro acessível: acha onde cabe cada peça (js/acsbanheiro.js), mostra as opções em planta e lança a escolhida
  *   acs-auditar    Auditar acessibilidade (NBR 9050 / 16537 / LBI)
  * Os dados ficam NESTE APARELHO, por obra (localStorage raerp:bim:incendio-dados:<obra>).
  * TRAVA POR LICENÇA NA FUNÇÃO (como js/eleautoui.js): incêndio vale se Arquitetura, Hidráulica ou Elétrica estiver liberada;
@@ -85,6 +86,20 @@
     status("Incêndio: " + z.extintores + " extintor(es), " + z.placas + " placa(s), " + z.luminarias + " luminária(s).");
     return res;
   }
+  /* ALARME (29/12/2026): lança e, na mesma janela, confere o que ficou no modelo. A janela diz o que não foi lido (NBR 17240) em vez de "tudo certo" */
+  function alarme() {
+    var TIT = "Alarme de incêndio"; if (trancou(TIT, DISC_INC)) return;
+    var st = estado(), AL = global.IncAlarme; if (!st || !AL) { status("O editor 3D não está aberto."); return; }
+    var res = AL.gerar({ estado: st, avaliarFam: avaliar(), dados: lerDados() }); if (!res.ok) { janela(TIT, "<p>" + esc(res.motivo) + "</p>"); status(res.motivo); return; }
+    var aplicado = res.lote ? aplicar(res.lote, DISC_INC) : false, z = res.resumo, depois = aplicado ? estado() : st, prob = AL.conferir({ estado: depois || st, avaliarFam: avaliar(), dados: lerDados() }).filter(function (p) { return p.gravidade !== "pendente"; });
+    var ROT = { acionador: "Acionador manual", avisador: "Avisador audiovisual", central: "Central de alarme" };
+    var linhas = res.itens.map(function (x) { return "<tr><td>" + esc(ROT[x.tipo] || x.tipo) + "</td><td>" + esc(x.ambienteNome) + "</td><td>" + f2(x.altura) + " m</td><td style=\"font-size:12px\">" + esc(x.regras.join("; ")) + "</td></tr>"; }).join("");
+    janela(TIT, "<p><b>" + z.acionadores + "</b> acionador(es), <b>" + z.avisadores + "</b> avisador(es) e <b>" + z.centrais + "</b> central" + (aplicado ? ": lançados. Ctrl+Z desfaz tudo de uma vez.</p>" : (res.lote ? ": <b>não aplicados</b>.</p>" : ": nada a lançar.</p>")) +
+      (linhas ? '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr><th>Peça</th><th>Ambiente</th><th>Altura</th><th>Por quê</th></tr></thead><tbody>' + linhas + "</tbody></table>" : "") +
+      lista("A corrigir", prob.map(function (p) { return p.texto + " (" + p.fonte + ")"; })) + lista("Avisos", res.avisos) + lista("Pendências", res.pendencias.map(function (p) { return p.texto; })));
+    status("Alarme: " + z.acionadores + " acionador(es), " + z.avisadores + " avisador(es), " + z.centrais + " central.");
+    return res;
+  }
   function mostrarAuditoria(titulo, res, discs, refazer, origem) {
     var PC = global.ProblemaCard, probs = res.problemas;
     var erros = probs.filter(function (p) { return p.gravidade === "erro"; }), avs = probs.filter(function (p) { return p.gravidade !== "erro" && p.peso !== "info" && p.peso !== "pendente"; }), infos = probs.filter(function (p) { return p.peso === "info" || p.peso === "pendente"; });
@@ -117,6 +132,37 @@
     mostrarAuditoria("Auditar incêndio (CBMMG)", res, DISC_INC, auditarInc, "inc-auditor");
     return res;
   }
+  /* BANHEIRO ACESSÍVEL (29/12/2026): a pessoa escolhe o cômodo, vê até 3 arranjos em planta e clica em "Usar este". A janela diz ANTES quais louças dela
+     saem, e quando não cabe diz quanto falta em cada parede. ⚠ nada muda no modelo ao abrir a janela: só o "Usar este" lança (um lote, um Ctrl+Z) */
+  var banho = { id: null, boxe: false, bacia: "" };
+  function banheiroAcs(sel) {
+    var TIT = "Banheiro acessível"; if (trancou(TIT, DISC_ACS)) return;
+    var st = estado(), AB = global.AcsBanheiro, IA = global.IncAuto; if (!st || !AB || !IA) { status("O editor 3D não está aberto."); return; }
+    var L = IA.leitura(st, avaliar(), lerDados()), bs = L.ambientes.filter(function (a) { return a.tipo.id === "banheiro" || a.tipo.id === "lavabo" || a.acessivel; });
+    if (!bs.length) { janela(TIT, "<p>Não achei nenhum banheiro com nome no modelo. Use o comando <b>Ambiente</b>, clique dentro do cômodo e dê o nome \"Banheiro\". Depois volte aqui.</p>"); return; }
+    if (sel && sel.id) banho.id = sel.id; if (!bs.some(function (a) { return a.id === banho.id; })) banho.id = (bs.filter(function (a) { return a.acessivel; })[0] || bs.slice().sort(function (a, b) { return b.area - a.area; })[0]).id;
+    var r = AB.resolver({ estado: st, avaliarFam: avaliar(), dados: lerDados(), ambienteId: banho.id, boxe: banho.boxe, bacia: banho.bacia || undefined });
+    var html = '<div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:8px"><label>Cômodo <select data-acsb="id">' + bs.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === banho.id ? " selected" : "") + ">" + esc(a.nome) + " (" + f2(a.area) + " m²)</option>"; }).join("") + "</select></label>" +
+      '<label>Bacia <select data-acsb="bacia">' + [["caixa", "com caixa acoplada"], ["valvula", "com válvula na parede"]].map(function (x) { return '<option value="' + x[0] + '"' + ((banho.bacia || r.bacia) === x[0] ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + '</select></label><label><input type="checkbox" data-acsb="boxe"' + (banho.boxe ? " checked" : "") + "> Com chuveiro (boxe acessível)</label></div>";
+    if (!r.ok) html += "<p><b>" + esc(r.motivo) + "</b></p>" + lista("O que resolve", r.falta.map(function (f) { return f.texto; })) + '<p style="font-size:12px">A conta usa bacia e lavatório acessíveis de catálogo, o giro de 1,50 m e a passagem da cadeira para a bacia, sem apertar nenhuma folga.</p>';
+    else {
+      html += '<div style="display:flex;flex-wrap:wrap;gap:12px">' + r.opcoes.map(function (o, k) {
+        return '<div data-acsb-op="' + k + '" style="border:1px solid var(--border,#d5dae1);border-radius:10px;padding:10px;width:262px"><div style="font-weight:600;margin-bottom:6px">Opção ' + (k + 1) + '</div>' + AB.svg(o, 238) + '<div style="font-size:12px;margin:6px 0">' + esc(o.nome) + '</div><button type="button" class="btn primary sm" data-acsb-usar="' + k + '"' + (o.lote ? "" : " disabled") + ">" + (o.lote ? "Usar este" : "Já está no modelo") + "</button></div>";
+      }).join("") + "</div>";
+      if (r.opcoes[0].saem.length) html += "<p><b>Atenção:</b> " + r.opcoes[0].saem.length + " peça(s) que já estão neste banheiro saem para dar lugar às acessíveis. Ctrl+Z traz tudo de volta.</p>";
+      html += lista("Avisos", r.avisos) + '<details style="margin-top:8px"><summary>O que entra e as medidas conferidas</summary>' + lista("Peças", r.opcoes[0].itens.map(function (i) { return i.nome + (i.fonte ? " (" + i.fonte + ")" : ""); })) + lista("Medidas", r.opcoes[0].medidas.map(function (m) { return m.texto + ": " + m.valor + " (" + m.fonte + ")"; })) + "</details>";
+    }
+    var ov = janela(TIT, html); if (!ov) return r;
+    ov.addEventListener("change", function (e) { var t = e.target, k = t && t.getAttribute && t.getAttribute("data-acsb"); if (!k) return; banho[k] = k === "boxe" ? !!t.checked : t.value; banheiroAcs(); });
+    ov.addEventListener("click", function (e) {
+      var t = e.target && e.target.closest ? e.target.closest("[data-acsb-usar]") : null; if (!t) return; var op = r.opcoes[+t.getAttribute("data-acsb-usar")]; if (!op || !op.lote) return;
+      /* ⚠ o modelo pode ter mudado com a janela aberta: recalcula e só lança se a opção ainda for a mesma */
+      var r2 = AB.resolver({ estado: estado(), avaliarFam: avaliar(), dados: lerDados(), ambienteId: r.ambiente.id, boxe: r.boxe, bacia: r.bacia }), o2 = arr(r2.opcoes)[+t.getAttribute("data-acsb-usar")];
+      if (!o2 || JSON.stringify(o2.ops) !== JSON.stringify(op.ops)) { status("O banheiro mudou com a janela aberta: veja as opções de novo."); banheiroAcs(); return; }
+      if (aplicar(op.lote, DISC_ACS)) { status("Banheiro acessível lançado: " + op.itens.length + " peça(s). Ctrl+Z desfaz tudo de uma vez."); banheiroAcs(); } else status("Não foi possível lançar o banheiro acessível.");
+    });
+    return r;
+  }
   function auditarAcs() {
     if (trancou("Auditar acessibilidade", DISC_ACS)) return;
     var st = estado(), AU = global.AcsAuditor; if (!st || !AU) { status("O editor 3D não está aberto."); return; }
@@ -134,8 +180,8 @@
     /* ENTRADA PRINCIPAL (IT 16 5.2.2.9, revisão 11/12/2026): só ela leva o extintor a ≤ 10 m; as demais portas entram na distância máxima a percorrer.
        Lista as portas de saída lidas do modelo (a mesma leitura do lançador e do auditor). Sem marca, o motor adota a de maior vão e avisa. */
     var entradas = [];
-    try { var st0 = estado(), IA0 = global.IncAuto; if (st0 && IA0) { var L0 = IA0.leitura(st0, avaliar(), d); Object.keys(L0.saidas).forEach(function (k) { arr(L0.saidas[k]).forEach(function (sx) { if (sx.v) entradas.push({ id: sx.id, pav: L0.pavs[k] ? L0.pavs[k].nome : "Pav. " + (+k + 1), larg: sx.v.largura, principal: !!sx.principal, inferida: !!sx.inferida }); }); }); } } catch (e0) { entradas = []; }
-    var htmlEnt = entradas.length ? '<div data-inc-entradas style="margin:6px 0"><b>Entrada principal</b> (IT 16 5.2.2.9 — o extintor a ≤ 10 m vale só para ela; marque uma ou mais por pavimento)' + entradas.map(function (x) { return '<label style="display:block;margin:2px 0"><input type="checkbox" data-inc-ent="' + esc(x.id) + '"' + (x.principal && !x.inferida ? " checked" : "") + "> " + esc(x.pav + " — porta " + x.id + " (vão " + f2(x.larg) + " m)") + (x.inferida ? " <i>— sugerida (a de maior vão): marque para confirmar</i>" : "") + "</label>"; }).join("") + "</div>" : "";
+    try { var st0 = estado(), IA0 = global.IncAuto; if (st0 && IA0) { var L0 = IA0.leitura(st0, avaliar(), d); Object.keys(L0.saidas).forEach(function (k) { arr(L0.saidas[k]).forEach(function (sx) { if (sx.v) entradas.push({ id: sx.id, pav: L0.pavs[k] ? L0.pavs[k].nome : "Pav. " + (+k + 1), larg: sx.v.largura, principal: !!sx.principal, inferida: !!sx.inferida }); }); }); arr(L0.portasAltas).forEach(function (sx) { entradas.push({ id: sx.id, pav: L0.pavs[sx.pav] ? L0.pavs[sx.pav].nome : "Pav. " + (sx.pav + 1), larg: sx.v.largura, alta: true }); }); } } catch (e0) { entradas = []; }
+    var htmlEnt = entradas.length ? '<div data-inc-entradas style="margin:6px 0"><b>Entrada principal</b> (IT 16 5.2.2.9 — o extintor a ≤ 10 m vale só para ela; marque uma ou mais por pavimento)' + entradas.map(function (x) { return '<label style="display:block;margin:2px 0"><input type="checkbox" data-inc-ent="' + esc(x.id) + '"' + (x.principal && !x.inferida ? " checked" : "") + "> " + esc(x.pav + " — porta " + x.id + " (vão " + f2(x.larg) + " m)") + (x.inferida ? " <i>— sugerida (a de maior vão): marque para confirmar</i>" : "") + (x.alta ? " <i>— fica no alto: marque só se der para a rua (terreno em declive); sacada não é saída</i>" : "") + "</label>"; }).join("") + "</div>" : "";
     var html = legenda() +
       '<p><label>Divisão de ocupação (Decreto 47.998/2020, Anexo) <select data-inc-d="divisao"><option value="">— escolha —</option>' + divs.map(function (x) { return '<option value="' + esc(x.divisao) + '"' + (d.divisao === x.divisao ? " selected" : "") + ">" + esc(x.divisao + " — " + x.descricao) + "</option>"; }).join("") + "</select></label>" + (d.divisao === "A-1" ? '<br><span data-inc-a1 style="font-size:12px">Residência unifamiliar: <b>isenta</b> das medidas de segurança contra incêndio (CBMMG IT 01 A.4.1) — não depende de área nem de altura. Áreas comuns de condomínio (guarita, salão de festas) seguem a regra normal.</span>' : "") + "</p>" +
       '<p><label>Atividade (IT 09 Tabela A.1 → carga de incêndio) <select data-inc-d="atividade"><option value="">— a maior carga da divisão (lado seguro) —</option>' + ats.map(function (x) { return '<option value="' + x.i + '"' + (String(d.atividade) === String(x.i) ? " selected" : "") + ">" + esc(x.descricao + (x.qfi != null ? " — " + x.qfi + " MJ/m²" : " — método do Anexo B/C")) + "</option>"; }).join("") + "</select></label></p>" +
@@ -173,17 +219,26 @@
       R.acrescentar("arquitetura", "Arquitetura", "Incêndio e acessibilidade", [
         { id: "inc-dados", rotulo: "Dados da\nedificação", icone: "regua", grande: true, dica: "Divisão de ocupação, atividade (carga de incêndio da IT 09), altura, área, população, TRRF, chuveiros, detecção e projeto acessível — o que classifica a edificação no CBMMG (nível de risco e PT/PTS/PTD)." },
         { id: "inc-lancar", rotulo: "Extintores, placas\ne luminárias", icone: "mais", grande: true, dica: "Lança extintores (IT 16: a ≤ 10 m da entrada e cobertura pelo percurso real), placas de saída e de orientação (IT 15) e luminárias de emergência (IT 13: 15 m) — com preço. Um Ctrl+Z desfaz; rodar de novo não duplica." },
+        { id: "inc-alarme", rotulo: "Alarme de\nincêndio", icone: "mais", grande: true, dica: "Lança acionadores (IT 14: todo ponto a até 30 m, a 1,20 m do piso), avisadores e a central perto da entrada, num lote só. Os detectores ficam por conta de quem projeta" },
+        { id: "inc-folhas", rotulo: "Folhas do\nBombeiro", icone: "prancha", grande: true, dica: "Gera as folhas para o Corpo de Bombeiros a partir do modelo: quadro informativo, legenda, plantas com rota de fuga e lotação, memória de população e saídas, implantação, corte, fachada e detalhes de instalação (IT 03 do CBMMG)." },
         { id: "inc-auditar", rotulo: "Auditar\nincêndio", icone: "calculadora", grande: true, dica: "Saídas (distância de caminhamento, larguras, portas, sentido de abertura, escadas, rampas), extintores, iluminação e sinalização de emergência pelas ITs do CBMMG — cada item com Corrigir e Mostrar no 3D." },
+        { id: "acs-banheiro", rotulo: "Banheiro\nacessível", icone: "varinha", grande: true, dica: "Escolha o banheiro: o programa testa as posições da bacia, do lavatório e das barras, mostra até 3 opções em que a cadeira de rodas gira e passa, e lança a que você escolher. Se não couber, diz quanto falta" },
+        { id: "acs-folhas", rotulo: "Folhas de\nacessibilidade", icone: "prancha", grande: true, dica: "Gera o projeto de acessibilidade a partir do modelo: planta com a rota da cadeira de rodas, giros e vão das portas, banheiro acessível em 1/25 com todas as vistas cotadas, detalhe de cada peça e quadro exigido x projeto (NBR 9050:2020)." },
         { id: "acs-auditar", rotulo: "Auditar\nacessibilidade", icone: "calculadora", grande: true, dica: "Rota acessível, portas 0,80 m, espaço da maçaneta, corredores, desníveis, rampas, escadas e corrimãos, sanitário acessível (giro Ø 1,50) pela NBR 9050:2020 e a lei — cada item com Corrigir e Mostrar no 3D." }
       ]);
       reg["inc-dados"] = function () { dadosTela(); return true; };
       reg["inc-lancar"] = function () { lancar(); return true; };
+      reg["inc-alarme"] = function () { alarme(); return true; };
+      reg["inc-folhas"] = function () { if (trancou("Folhas do Bombeiro", DISC_INC)) return true; if (global.ArqPranchasUI && global.ArqPranchasUI.abrir) global.ArqPranchasUI.abrir(null, "bombeiro"); return true; };
       reg["inc-auditar"] = function () { auditarInc(); return true; };
+      reg["acs-banheiro"] = function () { banheiroAcs(); return true; };
+      reg["acs-folhas"] = function () { if (trancou("Folhas de acessibilidade", DISC_ACS)) return true; if (global.ArqPranchasUI && global.ArqPranchasUI.abrir) global.ArqPranchasUI.abrir(null, "acessibilidade"); return true; };
       reg["acs-auditar"] = function () { auditarAcs(); return true; };
       return true;
     },
-    lancar: lancar, auditarIncendio: auditarInc, auditarAcessibilidade: auditarAcs, dados: dadosTela, lerDados: lerDados, gravarDados: gravarDados, liberada: liberada
+    lancar: lancar, alarme: alarme, auditarIncendio: auditarInc, auditarAcessibilidade: auditarAcs, banheiroAcessivel: banheiroAcs, dados: dadosTela, lerDados: lerDados, gravarDados: gravarDados, liberada: liberada
   };
+  IncAcsUI._ui = { janela: janela, estado: estado, avaliar: avaliar, aplicar: aplicar, trancou: trancou };   /* js/escautoui.js usa a mesma janela e a mesma trava */
   global.IncAcsUI = IncAcsUI;
   if (typeof module !== "undefined" && module.exports) module.exports = IncAcsUI;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

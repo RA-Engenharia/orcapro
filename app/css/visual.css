@@ -191,20 +191,20 @@ html[data-visual="nova"] .conta-foto { background: linear-gradient(140deg, #1c4c
 html[data-visual="nova"] .conta-ic,
 html[data-visual="nova"] .conta-ca { color: var(--texto-fraco); }
 html[data-visual="nova"] .conta-drop { border-radius: 16px; border: 1px solid var(--linha); box-shadow: var(--sombra-lg); }
-/* em Obras o topo vira o vidro escuro da cena (regra do app.css, .app:has(.ov-cena)):
+/* em Obras o topo vira o vidro escuro da cena (regra do app.css, .app[data-mk-cena]):
    letra e botões claros, senão o nome da marca some sobre a cena */
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .logo,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .logo small,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topbar-burger { color: #fff; }
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-ic-btn,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .conta-btn {
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .logo,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .logo small,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topbar-burger { color: #fff; }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-ic-btn,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-btn {
   background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.18);
 }
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-ic-btn:hover,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .conta-btn:hover { background: rgba(255,255,255,.15); }
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-kbd { background: rgba(255,255,255,.1); color: #dbe6f2; border-color: rgba(255,255,255,.18); }
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .conta-ic,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .conta-ca { color: #c6d3e2; }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-ic-btn:hover,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-btn:hover { background: rgba(255,255,255,.15); }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-kbd { background: rgba(255,255,255,.1); color: #dbe6f2; border-color: rgba(255,255,255,.18); }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-ic,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-ca { color: #c6d3e2; }
 
 /* -------------------------------------------------------- botões -------
  * Pílula, como no site. O principal é o azul de ação (manual NativBIM pg14): um só por janela. */
@@ -986,6 +986,6 @@ html[data-visual="nova"] .topbar .topo-busca:hover { color: var(--texto); }
 html[data-visual="nova"] .topbar .topo-busca:hover svg { color: var(--texto); }
 html[data-visual="nova"] .topbar .topo-tema svg { color: var(--texto); }
 /* sobre a cena de Obras (topo escuro): o campo e o tema ficam claros, como os outros botões */
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-busca,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-busca svg,
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .topo-tema svg { color: #dbe6f2; }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-busca,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-busca svg,
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-tema svg { color: #dbe6f2; }

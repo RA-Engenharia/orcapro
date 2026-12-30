@@ -170,7 +170,7 @@
    está armada (a barra de opções mostra o comando): ele fica por cima do canto do desenho, onde a parede,
    a viga ou a cota caem. Sem ferramenta ele volta — é o que sai no print da tela. (A cota 2D já apaga
    pelo css/bimcotas.css; esta regra vale para todo comando.) */
-.bim-revit:has(.bbo[data-bbo-sub]:not([data-bbo-sub=""])) .rv-disc-selo { opacity: 0; transition: opacity .15s ease; }
+.bim-revit[data-mk-sub][data-mk-sub][data-mk-sub] .rv-disc-selo { opacity: 0; transition: opacity .15s ease; }
 /* SNAPS COMPLETOS (14/10/2026): o menu do Snap agrupado (Pontos · Geometria · Relações · Referências ·
    Rastreamento), em duas colunas; tela baixa rola dentro do menu */
 .bbs-pop[data-bbs-pop="snapMenu"] { max-width: min(520px, calc(100vw - 16px)); min-width: 300px; max-height: calc(100vh - 120px); overflow-y: auto; }

@@ -424,6 +424,7 @@
                          inst: JSON.parse(JSON.stringify(o.inst || {})), host: o.host && o.host.id != null ? { id: o.host.id, t: num(o.host.t, 0) } : null };
           /* PAVIMENTO DA PEÇA (rodada 3 do Hidro): o nível do projeto onde a louça foi criada (opcional; sem ele o estado é byte a byte o de antes) */
           if (o.nivelId != null && o.nivelId !== "") fams[o.id].nivelId = String(o.nivelId).slice(0, 80);
+          if (o.segue && o.segue.id != null) fams[o.id].segue = { id: String(o.segue.id), ponta: o.segue.ponta === "fim" ? "fim" : "ini", u: num(o.segue.u, 0), k: num(o.segue.k, 0) };   /* ESCADA: o piso tátil anda com ela (js/escadaformas.js seguir) */
           if (ordemF.indexOf(o.id) < 0) ordemF.push(o.id);
         } else if (o.op === "instancia" && fams[o.id]) {
           /* troca de tipo / parâmetros de instância / giro — o resto fica */
@@ -488,7 +489,7 @@
           var hN = f0.host && o.host && o.host.id != null && caixas[o.host.id] && caixas[o.host.id].tipo === "parede" && isFinite(Number(o.host.t)) ? o.host : null;
           if (hN) f0.host = { id: hN.id, t: Math.round(Number(hN.t) * 1e6) / 1e6 };
           else if (f0.host && caixas[f0.host.id]) f0.host.t = BimEdit.tNaParede(caixas[f0.host.id], { x: num(o.cx, 0), z: num(o.cz, 0) });
-          else { f0.x = r4(num(o.cx, f0.x)); f0.z = r4(num(o.cz, f0.z)); }
+          else { delete f0.segue; f0.x = r4(num(o.cx, f0.x)); f0.z = r4(num(o.cz, f0.z)); }
         } else if (o.op === "mover" && cobs[o.id]) {
           var c0 = cobs[o.id], mx = (c0.x0 + c0.x1) / 2, mz = (c0.z0 + c0.z1) / 2, dxm = num(o.cx, mx) - mx, dzm = num(o.cz, mz) - mz;
           c0.x0 = r4(c0.x0 + dxm); c0.x1 = r4(c0.x1 + dxm); c0.z0 = r4(c0.z0 + dzm); c0.z1 = r4(c0.z1 + dzm);

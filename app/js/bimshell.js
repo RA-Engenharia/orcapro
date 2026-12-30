@@ -222,7 +222,12 @@
         else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "z" || ev.key === "Z") && !ev.shiftKey) { self.executar("desfazer"); ev.preventDefault(); }
         else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "y" || ev.key === "Y" || ((ev.key === "z" || ev.key === "Z") && ev.shiftKey))) { self.executar("refazer"); ev.preventDefault(); }
         /* G = grade do chão (fita Vista › Exibir › Grade), sem Ctrl/Alt: o Ctrl+G do navegador fica livre */
-        else if ((ev.key === "g" || ev.key === "G") && !ev.ctrlKey && !ev.altKey && !ev.metaKey && R() && R().comando("grade")) { self.executar("grade"); ev.preventDefault(); }
+        else if ((ev.key === "g" || ev.key === "G") && !ev.ctrlKey && !ev.altKey && !ev.metaKey && R() && R().comando("grade")) {
+          /* ⚠ GR (eixo) e GP (criar grupo) começam com G: sem esperar a segunda letra, a grade do chão piscava a cada um desses atalhos (29/12/2026) */
+          var gT = 0, gSolta = function () { clearTimeout(gT); global.removeEventListener("keydown", gSolta, true); };
+          gT = setTimeout(function () { gSolta(); self.executar("grade"); }, 280); ev.preventDefault();
+          global.addEventListener("keydown", gSolta, true);   /* na janela e na captura: o editor para a 2ª letra antes de ela chegar aqui */
+        }
       };
       document.addEventListener("keydown", this._onKey);
 
@@ -780,6 +785,7 @@
       /* ORGANIZAÇÃO (js/bimfita.js): a aba Modificar acompanha a seleção e a barra de acesso rápido repinta */
       try { if (global.BimFita && global.BimFita.antesDePintar) global.BimFita.antesDePintar(); } catch (eFx) {}
       this._sincAbas();
+      if (global.BimGrafico) global.BimGrafico.marcarAba(this._raiz, r.abaAtiva());   /* PADRÃO GRÁFICO: fora das abas de instalação, o tubo e o eletroduto ficam de fundo na planta */
       this._pintarRapidos();
       /* a caixa de ferramentas lê o MESMO estado da fita (ativo, disponível, disciplina): acende e apaga junto */
       try { if (global.BimCaixaUI) global.BimCaixaUI.sincronizar(); } catch (eCx) {}
@@ -1400,7 +1406,7 @@
         bt.type = "button";
         bt.onclick = (function (self) { return function () { self.executar("editar-tipo"); }; })(this);
         lin.appendChild(bt);
-      }
+      } else if (!(esquema.tipos && esquema.tipos.length)) lin.className += " rv-tipo-linha-rep";   /* o nome já está em cima, ao lado do desenho: a mesma frase duas vezes seguidas */
       corpo.appendChild(lin);
 
       var tb = el("table", "rv-params");
@@ -1426,7 +1432,7 @@
           }
           var tr = el("tr");
           if (p.leitura) tr.className = "rv-p-off";
-          var td1 = el("td", "rv-p-nome", p.rotulo + (p.unidade ? " (" + p.unidade + ")" : ""));
+          var td1 = el("td", "rv-p-nome", p.rotulo + (p.unidade ? " (" + p.unidade + ")" : "")); td1.title = td1.textContent;   /* a grade tem uma linha por campo: o nome comprido termina em reticências e aparece inteiro na dica */
           tr.appendChild(td1);
           var td2 = el("td", "rv-p-val");
           td2.appendChild(self._campo(p));
@@ -1918,6 +1924,14 @@
       dss.style.cssText = "height:18px;min-height:0;line-height:14px;padding:0 2px;margin:0;font-size:11px;min-width:120px;width:auto;max-width:215px;padding-right:22px;box-sizing:border-box";
       dss.onchange = function () { try { if (global.BimFocoUI) global.BimFocoUI.destacar(dss.value); } catch (eDs) {} };
       ds.appendChild(dsl); ds.appendChild(dss); d.insertBefore(ds, dir);
+      /* MODELO DE VISTA PRONTO (29/12/2026, js/bimvisualui.js): a cara do desenho — vale no projeto inteiro, por isso aparece também no 3D e na folha */
+      var vz = el("span", "rv-status-estilo rv-status-visual"); vz.hidden = true; vz.setAttribute("data-rv-visual-caixa", "1"); vz.style.cssText = es.style.cssText;
+      var vzl = el("span", "rv-status-estilo-rot", "Modelo pronto"); vzl.style.cssText = esl.style.cssText;
+      var vzs = el("select", "rv-status-estilo-sel"); vzs.setAttribute("aria-label", "Modelo de vista pronto"); vzs.title = "Modelo de vista pronto: linhas, cores, cotas e símbolos da planta, do corte, do 3D e da folha (Ctrl+Z desfaz)";
+      vzs.style.cssText = ess.style.cssText.replace("165px", "120px");
+      vzs.onchange = function () { try { if (global.BimVisualUI) global.BimVisualUI.mudarBarra(vzs.value); } catch (eVz) {} };
+      vz.appendChild(vzl); vz.appendChild(vzs); d.insertBefore(vz, dir);
+      setTimeout(function () { try { if (global.BimFocoUI) global.BimFocoUI._pintarCaixa(); } catch (eCx) {} }, 0);   /* a barra nasce depois da vista: sem isto a caixa "Destacar" só aparecia na 1ª troca de vista */
       return d;
     },
     /* texto da esquerda: o que está sob o cursor, em formato de caminho

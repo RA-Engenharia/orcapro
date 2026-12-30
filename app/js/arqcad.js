@@ -164,6 +164,13 @@
     for (k = 0; k < pts.length; k++) if (!isFinite(pts[k][0] + pts[k][1])) return null;
     return pts.map(function (q) { return Math.round(q[0] * 1000) / 1000 + "," + Math.round(q[1] * 1000) / 1000; }).join(" ");
   }
+  /* path de VÁRIAS partes, só com M, L e Z absolutos (a vista da peça real, js/acsfolhas.js: um path por classe de linha) → [[[x,y],…], …]; null = outro tipo de path.
+     ⚠ O pathPontos emenda uma parte na outra: sem isto a peça chegaria ao CAD riscada de linhas que não existem. */
+  function partesPath(d) {
+    d = txt(d); if (/[^MLZ\d\s.,eE+-]/.test(d) || d.split("M").length < 3) return null;
+    var P = d.split("M").slice(1).map(function (s) { var v = s.replace(/[LZ,]/g, " ").trim().split(/\s+/).map(Number), o = []; for (var i = 0; i + 1 < v.length; i += 2) o.push([v[i], v[i + 1]]); return o; }).filter(function (o) { return o.length > 1; });
+    return P.length && P.every(function (o) { return o.every(function (q) { return isFinite(q[0] + q[1]); }); }) ? P : null;
+  }
   function lerSvg(svg) {
     var vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg) || [], W = +vb[1] || 0, H = +vb[2] || 0;
     var re = /<(\/?)(g|line|polygon|polyline|rect|circle|text|path)\b([^>]*?)(\/?)>([^<]*)/g, m, pilha = [{ tx: 0, ty: 0, area: null, carimbo: false, bloco: null }], prims = [], blocos = [], descartados = 0;
@@ -187,6 +194,12 @@
       if (fecha) continue;
       var p = { tag: tag, a: at, s: tag === "text" ? m[5] : "", tx: top.tx, ty: top.ty, area: top.area, carimbo: top.carimbo, bloco: top.bloco };
       var fill = at.fill, st = at.stroke;
+      var pts0 = tag === "path" ? partesPath(at.d) : null;
+      if (pts0) {
+        if (fill && fill !== "none" && !ehBranco(fill)) { p.tag = "polygon"; at.lacos = pts0; at.points = pts0.map(function (L) { return L.map(function (q) { return q.join(","); }).join(" "); }).join(" "); prims.push(p); if (p.bloco) p.bloco.prims.push(p); }
+        else if (st && st !== "none") pts0.forEach(function (L) { var a2 = {}, k2; for (k2 in at) if (k2 !== "d") a2[k2] = at[k2]; a2.points = L.map(function (q) { return q.join(","); }).join(" "); var p2 = { tag: "polyline", a: a2, s: "", tx: p.tx, ty: p.ty, area: p.area, carimbo: p.carimbo, bloco: p.bloco }; prims.push(p2); if (p2.bloco) p2.bloco.prims.push(p2); });
+        continue;
+      }
       if (tag === "path") { var pp = pathPontos(at.d); if (!pp) { descartados++; continue; } tag = "polyline"; at.points = pp; p.tag = tag; p.a = at; }   /* arco/curva (M…Q…, L, Z) → polilinha */
       if (tag !== "text" && (!st || st === "none") && (!fill || fill === "none" || ehBranco(fill))) continue;   /* fundo branco, apagador e o que não deixa tinta */
       if (tag === "text" && !desesc(p.s).trim()) continue;
@@ -392,7 +405,7 @@
       else if (p.tag === "circle" && fillOk && !tem) { var cx = +a.cx, cy = +a.cy, rr = +a.r; pts = []; for (i = 0; i < 16; i++) pts.push(P(cx + rr * Math.cos(i * Math.PI / 8), cy + rr * Math.sin(i * Math.PI / 8))); }
       var baseS = cam || (p.area === "moldura" ? "FOLHA-LINHA" : "ARQ-SIMBOLO");
       if (p.carimbo) baseS = lwS >= 45 ? "RA-CARIMBO-MOLDURA" : "RA-CARIMBO-LINHA";
-      if (fillOk && pts && pts.length >= 3) doc.hachura(camada((p.carimbo ? "RA-CARIMBO-FUNDO" : (cam || "ARQ-FUNDO")) + "-CHEIO", pen(fillOk, 0, true)), [pts], 1, true);
+      if (fillOk && pts && pts.length >= 3) doc.hachura(camada((p.carimbo ? "RA-CARIMBO-FUNDO" : (cam || "ARQ-FUNDO")) + "-CHEIO", pen(fillOk, 0, true)), a.lacos ? a.lacos.map(function (L) { return L.map(function (q) { return P(q[0], q[1]); }); }) : [pts], 1, true);
       if (!tem) return;
       var layS = camada(baseS, pen(rgbS, lwS)), lt = dash(a);
       if (p.tag === "line") { var q1 = P(+a.x1, +a.y1), q2 = P(+a.x2, +a.y2); ent(doc.linha(layS, q1[0], q1[1], q2[0], q2[1]), lt); }
@@ -532,7 +545,7 @@
     return Z.zipEscrever(arq);
   }
 
-  var ArqCad = { VERSAO: 3, paraCad: paraCad, finalizar: finalizar, perfilDe: perfilDe, ctbDoPerfil: ctbDoPerfil, ehPreto: ehPreto, distCor: distCor, hexRgb: hexRgb, rgbHex: rgbHex, zip: zip, zipDwg: zipDwg, LIBREDWG_VERSAO: LIBREDWG_VERSAO, LIBREDWG_FONTE: LIBREDWG_FONTE, ctbTexto: ctbTexto, ctbBytes: ctbBytes, ctbParse: ctbParse, leiame: leiame, juntarLinhas: juntarLinhas, lwSnap: lwSnap, LW_CTB: LW_CTB, LW_DXF: LW_DXF, aciRgb: aciRgb, papelNome: papelNome, PRETA_ACI: PRETA_ACI, ACI_GEMEA: ACI_GEMEA, CTB_CABECALHO: CTB_CABECALHO, _lerSvg: lerSvg, _adler32: adler32 };
+  var ArqCad = { VERSAO: 3, paraCad: paraCad, finalizar: finalizar, perfilDe: perfilDe, ctbDoPerfil: ctbDoPerfil, ehPreto: ehPreto, distCor: distCor, hexRgb: hexRgb, rgbHex: rgbHex, zip: zip, zipDwg: zipDwg, LIBREDWG_VERSAO: LIBREDWG_VERSAO, LIBREDWG_FONTE: LIBREDWG_FONTE, ctbTexto: ctbTexto, ctbBytes: ctbBytes, ctbParse: ctbParse, leiame: leiame, juntarLinhas: juntarLinhas, lwSnap: lwSnap, LW_CTB: LW_CTB, LW_DXF: LW_DXF, aciRgb: aciRgb, papelNome: papelNome, PRETA_ACI: PRETA_ACI, ACI_GEMEA: ACI_GEMEA, CTB_CABECALHO: CTB_CABECALHO, _lerSvg: lerSvg, partesPath: partesPath, _adler32: adler32 };
   global.ArqCad = ArqCad;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqCad;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

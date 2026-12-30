@@ -352,6 +352,11 @@
   /* o forro DERIVADO (a fonte não muda): contorno efetivo, tipo, cotas e
      medidas. Inválido sai com ok:false e o motivo em avisos (aparece na
      tela; não some calado). */
+  /* o vão que a escada abre na laje (js/bimarq.js vaosDasEscadas) abre também o forro que está debaixo dela: derivado, nunca gravado na op do forro */
+  function comVaoDaEscada(fonte, f, saida) {
+    var es = arr(saida.caixas).filter(function (c) { if (!c || c.tipo !== "escada" || !c.escada || !c.escada.vao || c.escada.vaoAviso) return false; var par = c.escada.par, topo = num(par.base, 0) + num(par.desnivel, 0); return f.cota < topo + 0.01 && f.cota > topo - 1.0; });
+    if (!es.length) return null; var n = clone(fonte); n.furos = arr(n.furos).concat(es.map(function (c) { return { pts: clone(c.escada.vao) }; })); return n;
+  }
   function calcular(fonte, estado, niveis) {
     var A = dep("BimArq", "./bimarq.js"), f = clone(fonte), avisos = [];
     f.tipo = "forro"; f.ifc = "IFCCOVERING";
@@ -668,7 +673,8 @@
       saida.forros = arr(ctx.ordemFo).map(function (id) {
         var fonte = ctx.forros[id];
         if (fonte && fonte.telhado != null) fonte = derivarDoTelhado(fonte, saida);
-        var f = calcular(fonte, saida, niveis), r = ctx.vincForro && ctx.vincForro[String(id)];
+        var f = calcular(fonte, saida, niveis), fE = f && comVaoDaEscada(fonte, f, saida); if (fE) f = calcular(fE, saida, niveis);
+        var r = ctx.vincForro && ctx.vincForro[String(id)];
         if (f && f._semTelhado) { f.ok = false; f.avisos = [f._semTelhado]; delete f._semTelhado; }
         if (r && f) {
           f.segueParedes = { ligadas: r.ligadas, total: arr(f.contorno).length, mudou: !!r.mudou, usouGravado: !!r.usouGravado };

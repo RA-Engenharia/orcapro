@@ -576,9 +576,45 @@
     try { return cv.toDataURL("image/png"); } catch (e2) { return ""; }
   }
 
+  /* ------------------------------------------------------------ TUBO e ANEL (29/12/2026: corrimão, barra de apoio, cordão, braço e pneu) */
+  function V(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function nrm(a) { var l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  function crz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function dst(a, b) { var d = V(a, b); return Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); }
+  /* tubo de raio variável por um caminho, com as pontas redondas: perna, braço, barra e quadro. pts [[x,y,z]…]; rs = raio único ou um por ponto; o.ex = achatamento [a, b] */
+  function tubo(c, mat, pts, rs, o) {
+    o = o || {}; var K = o.seg || 12, P2 = [], R2 = [], i, j, n = pts.length;
+    function r(k) { return Array.isArray(rs) ? rs[k] : rs; }
+    /* curva suave (Catmull-Rom) quando pedida */
+    if (o.suave && n > 2) { for (i = 0; i + 1 < n; i++) { var a = pts[Math.max(0, i - 1)], b = pts[i], d = pts[i + 1], e = pts[Math.min(n - 1, i + 2)]; for (j = 0; j < o.suave; j++) { var t = j / o.suave, q = [0, 1, 2].map(function (k) { return 0.5 * (2 * b[k] + (d[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * d[k] - e[k]) * t * t + (3 * b[k] - a[k] - 3 * d[k] + e[k]) * t * t * t); }); P2.push(q); R2.push(r(i) + (r(i + 1) - r(i)) * t); } } P2.push(pts[n - 1]); R2.push(r(n - 1)); }
+    else { P2 = pts.slice(); R2 = pts.map(function (x, k) { return r(k); }); }
+    var A = [], m = P2.length, cap = [0.35, 0.72, 0.94], up = null;
+    function tang(k) { return nrm(V(P2[Math.min(m - 1, k + 1)], P2[Math.max(0, k - 1)])); }
+    var t0 = tang(0), t1 = tang(m - 1);
+    if (!o.reto) [0.97, 0.7, 0.35].forEach(function (h) { A.push({ p: [0, 1, 2].map(function (k) { return P2[0][k] - t0[k] * R2[0] * h; }), r: R2[0] * Math.sqrt(1 - h * h), t: t0 }); });
+    for (i = 0; i < m; i++) A.push({ p: P2[i], r: R2[i], t: tang(i) });
+    if (!o.reto) cap.forEach(function (h0, k) { var h = [0.35, 0.7, 0.97][k]; A.push({ p: [0, 1, 2].map(function (z) { return P2[m - 1][z] + t1[z] * R2[m - 1] * h; }), r: R2[m - 1] * Math.sqrt(1 - h * h), t: t1 }); });
+    var v = [], f = [];
+    A.forEach(function (s) {
+      var ref = up || (Math.abs(s.t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), x = nrm(crz(ref, s.t)), y = crz(s.t, x); up = y;
+      for (var g = 0; g < K; g++) { var w = g / K * 2 * Math.PI, a2 = Math.cos(w) * s.r * (o.ex ? o.ex[0] : 1), b2 = Math.sin(w) * s.r * (o.ex ? o.ex[1] : 1); v.push(s.p[0] + x[0] * a2 + y[0] * b2, s.p[1] + x[1] * a2 + y[1] * b2, s.p[2] + x[2] * a2 + y[2] * b2); }
+    });
+    for (i = 0; i + 1 < A.length; i++) for (j = 0; j < K; j++) { var j2 = (j + 1) % K, p = i * K + j, q2 = i * K + j2, p3 = (i + 1) * K + j, q3 = (i + 1) * K + j2; f.push(p, q2, q3, p, q3, p3); }
+    var c0 = v.length / 3; v.push(A[0].p[0], A[0].p[1], A[0].p[2]); for (j = 0; j < K; j++) f.push(c0, (j + 1) % K, j);
+    var L = A.length - 1, c1 = v.length / 3; v.push(A[L].p[0], A[L].p[1], A[L].p[2]); for (j = 0; j < K; j++) f.push(c1, L * K + j, L * K + (j + 1) % K);
+    c._add(mat, v, f, {});
+  }
+  /* anel (pneu, aro): centro (x,y,z), eixo em X */
+  function anel(c, mat, x, y, z, R, r, S, K) {
+    var v = [], f = [], i, j; S = S || 36; K = K || 10;
+    for (i = 0; i < S; i++) for (j = 0; j < K; j++) { var a = i / S * 2 * Math.PI, b = j / K * 2 * Math.PI, q = R + r * Math.cos(b); v.push(x + r * Math.sin(b), y + q * Math.sin(a), z + q * Math.cos(a)); }
+    for (i = 0; i < S; i++) for (j = 0; j < K; j++) { var i2 = (i + 1) % S, j2 = (j + 1) % K; f.push(i * K + j, i2 * K + j, i2 * K + j2, i * K + j, i2 * K + j2, i * K + j2); }
+    c._add(mat, v, f, {});
+  }
+
   var Mob = {
     cena: cena, sorteio: sorteio, contornoRR: contornoRR, contornoElipse: contornoElipse, miniatura: miniatura, _trisMini: trisMini, _luzMini: luzDe, num: num, cl: cl,
-    malhaCaixaR: malhaCaixaR, malhaCaixa: malhaCaixa, areaSinal: areaSinal, orelha: orelha
+    malhaCaixaR: malhaCaixaR, malhaCaixa: malhaCaixa, areaSinal: areaSinal, orelha: orelha, tubo: tubo, anel: anel
   };
   global.Mob = Mob;
   if (typeof module !== "undefined" && module.exports) module.exports = Mob;

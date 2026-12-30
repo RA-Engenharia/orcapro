@@ -254,11 +254,22 @@
   }
   function aoApagar(opsAtuais, opsApagar, famAval, estadoAtual) {
     var BE = dep("BimEdit", "./bimedit.js"); if (!BE || !arr(opsApagar).length) return null;
+    /* ⚠ a tecla Delete (js/bimprecisaoui.js) entrega BIM.editarEstado(), que embrulha o estado: { estado, ops, … }. Sem abrir o embrulho a lista de famílias vinha vazia, o atalho
+       abaixo achava que nada tinha sumido e o ponto do aparelho ficava solto, sem pergunta (30/12/2026). Sem a lista de famílias não há atalho: vai pelo caminho completo. */
+    if (estadoAtual && estadoAtual.estado) estadoAtual = estadoAtual.estado;
+    if (estadoAtual && !Array.isArray(estadoAtual.familias)) estadoAtual = null;
     if (estadoAtual && soInstalacao(estadoAtual, opsApagar)) return null;
     var antes = {}, ativos = copia(arr(opsAtuais)), est1, est2;
     try {
+      /* ⚠ LISO (29/12/2026): ponto órfão NOVO só nasce quando some uma família. Apagar parede, laje, viga ou porta sem aparelho não tira nenhuma que peça ponto: a conta se decide
+         comparando as listas, sem as duas leituras elétricas do projeto (0,29 s por Delete no projeto de exemplo). */
+      if (estadoAtual) {
+        est2 = BE.aplicar(copia(arr(opsAtuais)).concat(copia(opsApagar)));
+        var ficou = {}; arr(est2.familias).forEach(function (f) { if (f && f.id != null) ficou[String(f.id)] = 1; });
+        if (arr(estadoAtual.familias).every(function (f) { return !f || f.id == null || ficou[String(f.id)]; })) return null;
+      }
       est1 = BE.aplicar(ativos); orfaos(est1, famAval).forEach(function (o) { antes[o.id] = 1; });
-      est2 = BE.aplicar(copia(arr(opsAtuais)).concat(copia(opsApagar)));
+      if (!est2) est2 = BE.aplicar(copia(arr(opsAtuais)).concat(copia(opsApagar)));
     } catch (e) { return null; }
     var novos = orfaos(est2, famAval).filter(function (o) { return !antes[o.id]; });
     if (!novos.length) return null;

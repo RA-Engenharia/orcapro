@@ -800,13 +800,28 @@
       /* FLUIDEZ (17/10/2026): o esquema e o desenho da paleta pediam o contexto (o registro resolvido do modelo INTEIRO,
          ~20 ms no modelo médio) duas vezes por clique. Vale até o fim da tarefa e só para o MESMO estado do editor
          (op, desfazer e níveis trocam o estado → contexto novo). */
-      var mc = this._ctxTarefa;
-      if (mc && mc.st === est.estado && mc.ops === est.ops) return mc.ctx;
-      var ctxN = this._contextoTelaNovo(B, G, est), selfC = this;
-      this._ctxTarefa = { st: est.estado, ops: est.ops, ctx: ctxN };
-      try { setTimeout(function () { selfC._ctxTarefa = null; }, 0); } catch (eT) { this._ctxTarefa = null; }
+      /* ⚠ LISO (29/12/2026): valia só até o fim da tarefa, e cada CLIQUE numa parede refazia a conta do modelo inteiro (350 ms na casa de referência: a rede das
+         instalações, os serviços, todas as peças) para mostrar uma peça. O estado do editor é TROCADO a cada operação, então o mesmo estado dá a mesma conta; o que
+         vem de fora dele entra no carimbo. O que o carimbo não vê (família que chegou pela nuvem) vale no máximo CTX_VALE; quem grava família ou material chama esquecerContexto. */
+      var mc = this._ctxTarefa, cb = this._carimbo(B, G), ag = Date.now();
+      if (mc && mc.st === est.estado && mc.ops === est.ops && ag - mc.t < this.CTX_VALE && ag >= mc.t && igual(mc.fora.t, cb.t) && mc.fora.o.every(function (x, i) { return x === cb.o[i]; })) return mc.ctx;
+      var ctxN = this._contextoTelaNovo(B, G, est);
+      this._ctxTarefa = { st: est.estado, ops: est.ops, ctx: ctxN, fora: this._carimbo(B, G), t: ag };
       return ctxN;
     },
+    CTX_VALE: 60000,
+    /* o que o contexto lê FORA do estado do editor: `o` = objetos trocados quando mudam (comparados por identidade), `t` = texto */
+    _carimbo: function (B, G) {
+      function le(f) { try { return f(); } catch (e) { return null; } }
+      return {
+        o: [G || null, le(function () { return B.parametrosProjeto ? B.parametrosProjeto() : null; }), le(function () { return global.ConcUI && global.ConcUI.ultimoCalculo ? global.ConcUI.ultimoCalculo() : null; }),
+            le(function () { return G && G._pesoOpts ? G._pesoOpts().densidades : null; }), le(function () { return global.BimMateriaisUI && global.BimMateriaisUI.ativo() ? global.BimMateriaisUI.lista() : null; }),
+            global.HidFamilias || null, global.ClimFamilias || null, global.AlvTipos || null],
+        t: [le(function () { return global.BimArqUI && global.BimArqUI.niveis ? JSON.stringify(global.BimArqUI.niveis()) : ""; }), le(function () { return global.AlvTipos ? Object.keys(global.AlvTipos.TIPOS).length : 0; }),
+            le(function () { return G ? String(G._bimSel || "") : ""; })]
+      };
+    },
+    esquecerContexto: function () { this._ctxTarefa = null; },
     _contextoTelaNovo: function (B, G, est) {
       try { if (G && G._famConfig) G._famConfig(); } catch (eF) {}
       var FU = global.FamiliaUI, A = Am(), AT = global.AlvTipos, RU = global.BimArqUI;
@@ -1089,7 +1104,7 @@
       tb.appendChild(this._cabGrupo(doc, s.nome, fechado, "extra:" + s.nome));
       arr(s.params).forEach(function (p) {
         var tr = el(doc, "tr", "bp1-p" + (p.leitura ? " rv-p-off" : ""));
-        tr.appendChild(el(doc, "td", "rv-p-nome", p.rotulo + (p.unidade ? " (" + p.unidade + ")" : "")));
+        var tdNm = el(doc, "td", "rv-p-nome", p.rotulo + (p.unidade ? " (" + p.unidade + ")" : "")); tdNm.title = tdNm.textContent; tr.appendChild(tdNm);
         var td = el(doc, "td", "rv-p-val");
         try { td.appendChild(global.BimShell._campo(p)); } catch (e) { td.appendChild(el(doc, "span", "rv-p-ro", txt(p.valor))); }
         tr.appendChild(td); tb.appendChild(tr);
@@ -1099,7 +1114,7 @@
     _linha: function (doc, ctx, md, l) {
       var self = this, ed = l.editor, tr = el(doc, "tr", "bp1-p" + (ed.leitura ? " rv-p-off" : ""));
       tr.setAttribute("data-bp1-param", l.id);
-      var nome = el(doc, "td", "rv-p-nome"); nome.appendChild(doc.createTextNode(l.nome));
+      var nome = el(doc, "td", "rv-p-nome"); nome.appendChild(doc.createTextNode(l.nome)); nome.title = l.nome;
       if (l.orc && l.orc.quantidade) { var cif = el(doc, "span", "bp1-orc", "$"); cif.title = "Entra no orçamento como " + (l.un || "quantidade"); nome.appendChild(cif); }
       tr.appendChild(nome);
       var td = el(doc, "td", "rv-p-val"), idCampo = "bp1-c-" + l.id.replace(/[^A-Za-z0-9_-]/g, "_");

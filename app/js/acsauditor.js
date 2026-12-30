@@ -254,12 +254,18 @@
       var barras = arr(est && est.familias).filter(function (f) { return f && /barra/i.test(txt(f.famId)) && E.dentro([num(f.x, 0), num(f.z, 0)], a.pts); });
       /* AVISO contado (peso "medio"), não só informação, até o RT conferir: a área de transferência 0,80 × 1,20 m ao lado da bacia e a entrada independente (Decreto 5.296/2004 art. 22) o motor não mede (revisão 27/10/2026) */
       var opsB = barras.length ? [] : opsBarras(a);
+      /* O QUE DÁ PARA MEDIR É MEDIDO (js/acsbanheiro.js, 29/12/2026): transferência, borda da bacia e do lavatório, barras e alarme. Com tudo certo resta só o que o
+         modelo não traz (altura livre embaixo do lavatório, entrada independente): vira pendência, não aviso. "Montar" troca as louças: a janela do comando mostra antes */
+      var AB = dep("AcsBanheiro", "./acsbanheiro.js"), cf = AB && AB.conferir ? AB.conferir({ estado: est, avaliarFam: aval, dados: dados, ambienteId: a.id }) : null;
+      if (cf && !cf.faltas.length) { p("ACS_SANIT_PECAS", "pendente", "\"" + a.nome + "\": peças conferidas", cf.ok.map(function (x) { return x.texto; }).join("; ") + ". Falta conferir na obra: altura livre de 0,73 m embaixo do lavatório e entrada independente.", "NBR 9050:2020 7.7, 7.8 e 5.6.4.1; Decreto 5.296/2004 art. 22", [a.id], [nota("obra", "Confira no produto comprado.")]); return; }
+      var falt = cf ? cf.faltas.filter(function (x) { return x.codigo === "TRANSFERENCIA" || x.codigo === "BORDA" || x.codigo === "LAVATORIO"; }) : [];
+      falt.forEach(function (x) { p("ACS_SANIT_" + x.codigo, "alto", "\"" + a.nome + "\": " + x.texto.charAt(0).toLowerCase() + x.texto.slice(1), "Medido no modelo.", x.fonte, [a.id], [nota("ban", "Use o comando Banheiro acessível: ele acha a posição certa e troca as peças.")]); });
       p("ACS_SANIT_PECAS", "medio", "\"" + a.nome + "\": conferir bacia, barras, transferência e alarme", (barras.length ? barras.length + " barra(s) modelada(s); " : "Barras de apoio não modeladas; ") + "área de transferência 0,80 × 1,20 m ao lado da bacia e entrada independente (Decreto 5.296/2004 art. 22); bacia a 0,43–0,45 m sem abertura frontal, barras lateral (≥ 0,80 m a 0,75 m) e vertical (≥ 0,70 m), barra do fundo (≥ 0,80 m), alarme a 0,40 m do piso — o modelo não traz essas cotas para o motor medir: o aviso fica até o responsável técnico conferir. A barra vertical (base a 0,85 m, a 0,30 m da borda frontal da bacia, na parede lateral — 7.7.2.2.1, Figuras 106 e 107) só é lançada com a bacia modelada.", "NBR 9050:2020 7.7.1, 7.7.2.2, 5.6.4.1; Decreto 5.296/2004 art. 22", [a.id],
         (opsB.length ? [{ id: "barras", texto: "Lançar as barras de apoio (" + opsB.length + " peça(s), SINAPI 100868/100867)", muda: "Entram no modelo e no orçamento; posição indicativa — conferir.", ops: opsB }] : []).concat([nota("pec", "Especifique a bacia na altura da norma e o lavatório sem coluna; confira a transferência, a entrada independente e o alarme.")]));
     });
 
     /* ---------------- ROTA ACESSÍVEL: do acesso a todos os ambientes do escopo, por portas de vão ≥ 0,80 sem degrau */
-    var saidasT = arr(L.saidas[0]).filter(function (s) { return s.v; });
+    var saidasT = arr(L.saidas[num(L.acesso, 0)]).filter(function (s) { return s.v; });
     var ini = {}; saidasT.forEach(function (s) { var vl = (s.v.correr ? s.v.largura : s.v.folha) - desconto; if (vl >= vaoMin.valor - 0.02 - 1e-6) ini[s.amb.id] = 1; });
     var adj = {}; L.ambientes.forEach(function (a) { adj[a.id] = []; arr(a.abertos).forEach(function (b) { adj[a.id].push(b); }); });
     portas.forEach(function (v) {
@@ -270,11 +276,11 @@
     });
     var vis = {}, fila = Object.keys(ini); fila.forEach(function (k) { vis[k] = 1; });
     while (fila.length) { var k = fila.shift(); arr(adj[k]).forEach(function (n) { if (!vis[n]) { vis[n] = 1; fila.push(n); } }); }
-    var semRota = escopo.filter(function (a) { return a.pav === 0 && !vis[a.id]; });
+    var semRota = escopo.filter(function (a) { return a.pav === num(L.acesso, 0) && !vis[a.id]; });
     if (!saidasT.length) p("ACS_ROTA_AUSENTE", "critico", "Sem acesso pela rua", "Não há porta em parede externa no pavimento de acesso: a rota acessível não começa.", "Lei 10.098/2000 art. 11; NBR 9050:2020 6.2", [], [nota("ac", "Modele a porta de entrada (vão livre ≥ 0,80 m, sem degrau).")]);
     else if (!Object.keys(ini).length) p("ACS_ROTA_AUSENTE", "critico", "Entrada sem vão livre de 0,80 m", "Nenhuma porta de entrada tem vão livre ≥ 0,80 m: ninguém em cadeira de rodas entra.", vaoMin.fonte, saidasT.map(function (s) { return s.id; }), trocar(saidasT[0].v, vaoMin.valor + desconto));
     else if (semRota.length) p("ACS_ROTA_AUSENTE", "critico", semRota.length + " ambiente(s) fora da rota acessível", "Sem itinerário livre de barreiras (porta de vão livre ≥ 0,80 m, sem degrau) desde a entrada até: " + semRota.map(function (a) { return "\"" + a.nome + "\""; }).join(", ") + ".", "Lei 10.098/2000 art. 11; Decreto 5.296/2004 art. 19; NBR 9050:2020 6.1", semRota.map(function (a) { return a.id; }), [nota("rota", "Corrija as portas estreitas e os degraus apontados acima (ACS_PORTA_VAO, ACS_DESNIVEL) e audite de novo.")]);
-    var acima = escopo.filter(function (a) { return a.pav > 0; });
+    var acima = escopo.filter(function (a) { return a.pav !== num(L.acesso, 0); });
     if (acima.length && !rampas.length && !L.ambientes.some(function (a) { return /elevador|plataforma/.test(a.norm); }))
       p("ACS_ROTA_AUSENTE", "critico", acima.length + " ambiente(s) em pavimento sem acesso acessível", "Os pavimentos de cima só têm escada: sem rampa nem elevador/plataforma, não há rota acessível até eles.", "Decreto 5.296/2004 art. 20; NBR 9050:2020 6.3", acima.map(function (a) { return a.id; }).slice(0, 8), [nota("elev", "Preveja elevador/plataforma ou rampa.")]);
 

@@ -282,13 +282,15 @@
         var eA = B() && B().editarEstado ? B().editarEstado() : null, BCa = global.BimCotas;
         if (eA && eA.estado && BCa && BCa.vistaTemCotasArq && BCa.vistaTemCotasArq(eA.estado, M6 && M6.raizAnotacao && global.BimVistasDisc && global.BimVistasDisc.ehAuto(id) ? M6.raizAnotacao(id) : id)) { var cp = {}; Object.keys(fim).forEach(function (k) { cp[k] = fim[k]; }); cp.cotas = false; fim = cp; }
       } catch (eNat) { /* sem o motor: o desenho segue com as cotas nativas */ }
+      if (global.BimGrafico) fim = global.BimGrafico.vestirVista(fim);   /* PADRÃO GRÁFICO: a parede cortada em cinza limpo, na tela como na folha */
+      if (M6 && M6.vestirVisual) fim = M6.vestirVisual(id, fim);   /* MODELO DE VISTA PRONTO (js/bimvisual.js): por último, só para desenhar */
       return fim;
     },
 
     /* o estilo CRU da vista, pronto para mudar e gravar — nunca o já sobreposto (gravar a convenção, a escala ou o "sem cotas" do modelo de vista deixava a vista presa neles) */
     _estiloGravar: function (id) {
       var E = this.estado().estilos;
-      if (!E[id]) { this._cru = null; this.estilo(id); if (!E[id]) E[id] = this._cru && this._cru.id === id ? D2().normEstilo(this._cru.e) : this.estilo(id); }
+      if (!E[id]) { this._cru = null; this.estilo(id); if (!E[id]) E[id] = this._cru && this._cru.id === id ? D2().normEstilo(this._cru.e) : (function (x) { var o = clone(x); return global.BimGrafico ? global.BimGrafico.despir(o) : o; })(this.estilo(id)); }
       return E[id];
     },
     /* ----------------------------------------------------------- dados */
@@ -505,7 +507,79 @@
         if (ln.length !== dados.linhas.length) { out6.linhas = ln; if (out6.linhasK) out6.linhasK = kn; }
       }
       if (out6) delete out6.ocultarUd;
+      if (out6 && global.BimVisual) { try { this._anotarVisual(d, dados, out6); } catch (eVs) { try { console.warn("[modelo de vista]", eVs); } catch (x) {} } }
       return out6;
+    },
+    /* MODELO DE VISTA PRONTO (js/bimvisual.js): o que só ele escreve no CORTE — a marca dos outros cortes que cruzam este e o nome do cômodo com o nível do piso. Vem do modelo:
+       as linhas de corte e os ambientes que a planta já mostra, cortados pelo plano desta vista */
+    _anotarVisual: function (d, dados, out) {
+      if (d.tipo !== "corte" || !dados.quadro) return;
+      var e = this.estilo(d.id), V = e.visual ? global.BimVisual.ler(e.visual, e.visualTipo) : null;
+      if (V && e.visualTipo === "elevacao" && !out.chao) {   /* a fachada não corta o solo: a linha de terra é a do piso mais baixo, de fora a fora */
+        var yT = this._chaoFachada(), cxE = yT != null && D2().caixa({ cortes: dados.cortes, linhas: dados.linhas }); if (cxE) out.chao = { segs: [[cxE.x0, dados.quadro.O[1] - yT, cxE.x1, dados.quadro.O[1] - yT]], tira: [] };
+      }
+      if (!V || !d.corte || d.elev || e.visualTipo === "elevacao" || (!V.secao.noCorte && !V.ambiente.noCorte)) return;
+      var q = dados.quadro, C = d.corte, A = [C.ax, C.az], D = [C.bx - C.ax, C.bz - C.az], self = this;
+      function xDe(t) { return (A[0] + D[0] * t - q.O[0]) * q.r[0] + (A[1] + D[1] * t - q.O[2]) * q.r[2]; }
+      function cruza(p, w) { var ex = w[0] - p[0], ez = w[1] - p[1], den = D[0] * ez - D[1] * ex; if (Math.abs(den) < 1e-9) return null; var t = ((p[0] - A[0]) * ez - (p[1] - A[1]) * ex) / den, u = ((p[0] - A[0]) * D[1] - (p[1] - A[1]) * D[0]) / den; return { t: t, u: u }; }
+      if (V.secao.noCorte) {
+        var L = this.estado().cortes.map(function (c) { return { id: c.id, letra: c.letra, l: c, vista: self.idCorte(c.id) }; }), M = this._p6(), vs = M ? M.estado().vistas : {};
+        Object.keys(vs).forEach(function (k) { var v = vs[k]; if (v && v.tipo === "corte" && v.linha && !v.detalhe && !L.some(function (m) { return m.vista === k; })) L.push({ id: k, letra: v.marca || "?", l: v.linha, vista: k }); });
+        out.cortesCruzados = L.filter(function (m) { return m.vista !== d.id && m.l !== C; }).map(function (m) {
+          var h = cruza([m.l.ax, m.l.az], [m.l.bx, m.l.bz]); if (!h || h.t < 0 || h.t > 1 || h.u < 0 || h.u > 1) return null;
+          var nx = m.l.bz - m.l.az, nz = m.l.ax - m.l.bx, s = (nx * q.r[0] + nz * q.r[2]) * (m.l.inv ? -1 : 1), fo = self._p6FolhaDe(m.vista);
+          return { id: m.id, letra: m.letra, folha: fo ? fo.folha : "", x: xDe(h.t), olha: s < 0 ? -1 : 1 };
+        }).filter(function (x) { return x; });
+      }
+      var AU = global.BimAmbienteUI;
+      if (V.ambiente.noCorte && AU && AU.anotarPlanta) {
+        var nv = this.niveis(), J = [];
+        nv.forEach(function (n) {
+          var am = AU.anotarPlanta({ id: d.id, tipo: "planta", nome: "", nivel: n, altura: 1.2, abaixo: 0.05 }, e, nv);
+          ((am && am.itens) || []).forEach(function (it) {
+            var P = it.pts || [], ts = [], i; for (i = 0; i < P.length; i++) { var h = cruza(P[i], P[(i + 1) % P.length]); if (h && h.u >= 0 && h.u < 1 && h.t >= 0 && h.t <= 1) ts.push(h.t); }
+            ts.sort(function (a, b) { return a - b; });
+            for (i = 0; i + 1 < ts.length; i += 2) { var x0 = xDe(ts[i]), x1 = xDe(ts[i + 1]); if (Math.abs(x1 - x0) > 0.6) J.push({ nome: String(it.linha1 || ""), x0: Math.min(x0, x1), x1: Math.max(x0, x1), y: -n.y, cota: n.y }); }
+          });
+        });
+        out.comodosCorte = J;
+      }
+    },
+    /* a altura do terreno na fachada: 10 cm abaixo do nível mais baixo (o desnível da soleira); null = sem nível */
+    _chaoFachada: function () { var L = this.niveis().map(function (n) { return n.y; }).filter(function (y) { return isFinite(y); }); return L.length ? Math.min.apply(null, L) - 0.1 : null; },
+    /* O FUNDO PINTADO da vista (js/bimvisualfundo.js): cor, textura, vidro e sombra por baixo das linhas. `o.tela` = devolve a tela (canvas) em vez do texto da imagem.
+       ⚠ some na foto a mesma peça que some no desenho em linha (V/G, disciplina, a caixa da construção) e, no corte e na fachada, o que está enterrado */
+    fotoVisual: function (id, dados, e, o) {
+      var V = e && e.visual && global.BimVisual ? global.BimVisual.ler(e.visual, e.visualTipo) : null, b = B(), M = this._p6(); if (!V || !V.fundo || !dados || !dados.quadro || !b || !b.fundoVista) return null;
+      var cx = dados.p6Recorte || D2().caixa({ cortes: dados.cortes, linhas: dados.linhas }); if (!cx || !(cx.x1 - cx.x0 > 0.05)) return null;
+      var v = M && M.estado().vistas[id], ef = v ? M.efetivo(v, M.estado()) : null, vg = M ? M.defExtracao(id).p6Ocultar : null, dOc = ef && M._ocultaDeDisciplina ? M._ocultaDeDisciplina(ef) : null, op = o || {};
+      op.escala = e.escala; op.papel = V.papel; op.oculta = function (ud) { return !!((vg && vg(ud)) || (dOc && dOc(String(ud.tipo || ""), ud.expressID != null ? ud.mid + ":" + ud.expressID : ""))); };
+      if (dados.chao && dados.chao.segs && dados.chao.segs.length) op.chaoY = dados.quadro.O[1] - Math.max.apply(null, dados.chao.segs.map(function (s) { return Math.max(s[1], s[3]); }));
+      else if (e.visualTipo === "elevacao" && this._chaoFachada() != null) op.chaoY = this._chaoFachada();
+      op.aguaCortada = !!(dados.chao && dados.chao.segs && dados.chao.segs.some(function (s) { return s[4]; }));
+      var r = b.fundoVista(dados.quadro, { x0: cx.x0, y0: cx.y0, x1: cx.x1, y1: cx.y1 }, V.fundo, op); return r && r.ok ? r : null;
+    },
+    /* na TELA a foto vem DEPOIS das linhas: o desenho aparece na hora e a cor entra em seguida, sem prender a edição. Guardada enquanto a vista for a mesma */
+    _fundoTela: function (id) {
+      var c = this._cache[id], self = this, e = this.estilo(id), V = e.visual && global.BimVisual ? global.BimVisual.ler(e.visual, e.visualTipo) : null; if (!c) return;
+      function solta(f) { if (f && f.url) { try { global.URL.revokeObjectURL(f.url); } catch (eU) { /* já solta */ } } }
+      if (!V || !V.fundo || !c.dados) { solta(c._fd); c._fd = null; return; }
+      var ch = V.id + "|" + e.visualTipo + "|" + e.escala, dd = c.dados, f = c._fd;
+      function por(q) {
+        var s = c.svg, ap = s && s.querySelectorAll(".d2-papel,.d2-vs-chao"), im; if (!ap || !ap.length) return; ap = ap[ap.length - 1];
+        im = s.querySelector(".d2-fundo-img") || global.document.createElementNS("http://www.w3.org/2000/svg", "image");
+        im.setAttribute("class", "d2-fundo-img"); im.setAttribute("x", q.x); im.setAttribute("y", q.y); im.setAttribute("width", q.w); im.setAttribute("height", q.h); im.setAttribute("preserveAspectRatio", "none"); im.setAttribute("style", "pointer-events:none"); im.setAttribute("href", q.url);
+        if (im.parentNode !== ap.parentNode) ap.parentNode.insertBefore(im, ap.nextSibling);
+      }
+      if (f && f.url && f.ch.indexOf(V.id + "|") === 0) por(f);   /* a de antes segura o lugar até a nova chegar: a cor não pisca a cada edição */
+      if (f && f.dados === dd && f.ch === ch) return;
+      if (c._fdPed && c._fdPed.dados === dd && c._fdPed.ch === ch) return;
+      var ped = c._fdPed = { dados: dd, ch: ch }, b = B();
+      function vale() { return c._fdPed === ped && self._cache[id] === c && c.dados === dd; }
+      (b && b.fundoPreparar ? b.fundoPreparar(V.fundo) : Promise.resolve()).then(function () { return new Promise(function (ok) { setTimeout(ok, 60); }); }).then(function () {
+        if (!vale()) return; var r = self.fotoVisual(id, dd, self.estilo(id), { tela: true }); if (!r) { c._fdPed = null; return; }
+        r.tela.toBlob(function (bl) { if (!vale() || !bl) return; solta(c._fd); c._fd = { dados: dd, ch: ch, url: global.URL.createObjectURL(bl), x: r.x, y: r.y, w: r.w, h: r.h }; c._fdPed = null; por(c._fd); });
+      }).catch(function (eF) { c._fdPed = null; try { console.warn("[modelo de vista] o fundo não saiu", eF); } catch (x) {} });
     },
     /* RÓTULOS DAS INSTALAÇÕES SEM SOBREPOSIÇÃO (regra das pranchas da RA): cada "ES Ø100 i=1%" vai para o lugar livre
        ao longo do próprio trecho (js/biminstnivel.js rotular): nunca texto sobre texto, evitando cruzar tubo (peso alto)
@@ -623,6 +697,7 @@
     },
     _anotarBase: function (d, dados, folha) {
       var self = this, out = { tipo: dados.tipo, cortes: dados.cortes, linhas: dados.linhas };
+      if (dados.chao) out.chao = dados.chao;   /* a linha de terra do corte (js/bimgrafico.js) */
       if (dados.area) out.area = dados.area;   /* vista sem traço nenhum (o detalhe isométrico é a foto): o quadro é este */
       if (dados.instImagens) { out.instImagens = dados.instImagens; if (dados.instClip) out.instClip = dados.instClip; }   /* PARIDADE: a vista da cena das instalações (Alto) */
       if (dados.portas && dados.portas.length) out.portas = dados.portas;   /* PORTA: folha aberta + arco do giro (js/simboloporta.js) */
@@ -956,6 +1031,9 @@
         var c = self._cache[k]; if (!c || !c.sujo || !c.el || !self.ehVista2d(k)) return;
         f.pedir("refazer:" + k, function () { self._refazerFundo(k); }, 2, self.QUIETO_FUNDO_MS);
       });
+      /* LISO (29/12/2026): depois de editar, a conta do painel Propriedades (o registro do modelo inteiro) era feita no PRIMEIRO clique, que esperava por ela (~0,5 s na casa de
+         exemplo). Sai agora na pausa da pessoa, antes das vistas escondidas; clicou antes disso, é feita no clique, como sempre. */
+      if (global.BimPropsUI && global.BimPropsUI.ativo && global.BimPropsUI.ativo()) f.pedir("propriedades", function () { global.BimPropsUI.contextoTela(); }, 3);
       this.agendarAntes();
     },
     agendarAntes: function () {
@@ -1153,9 +1231,14 @@
       c.el.innerHTML = res.svg;
       c.svg = c.el.querySelector("svg");
       c.vbTotal = res.vb;
+      if (M6 && M6.instLeve && M6.instLeve(id)) c.el.setAttribute("data-d2-leve", "1"); else c.el.removeAttribute("data-d2-leve");   /* PADRÃO GRÁFICO: a instalação de fundo (js/bimgrafico.js) */
       /* FLUIDEZ (29/11/2026): o número deste desenho — as anotações (js/bimanot2dui.js aposRebuild) não refazem a vista que já foi
          desenhada DEPOIS da edição (o desenho já levou as cotas do estado novo; eram ~0,27 s a mais por Delete na Casa 487) */
       c.svgN = (this._nSvg = (this._nSvg || 0) + 1);
+      if (global.BimVisual) {   /* MODELO DE VISTA PRONTO: o papel do modelo vai até a borda da tela, e a foto pintada entra depois das linhas */
+        var pV = c.svg && c.svg.getAttribute && c.svg.getAttribute("data-d2-visual") ? c.svg.style.getPropertyValue("--d2-papel") : ""; if (c.el && c.el.style) c.el.style.background = pV || "";
+        try { this._fundoTela(id); } catch (eFt) { try { console.warn("[modelo de vista]", eFt); } catch (x) {} }
+      }
       if (c._ocultosJa || c._fixosJa) this._aplicarOcultos(c);
       if (vbAnt && !recalcular) this._aplicarVb(id, vbAnt); else this._aplicarVb(id, res.vb);
       if (this._pick && this._pick.id === id) c.el.setAttribute("data-d2-pick", "1");
@@ -1186,7 +1269,7 @@
       c._pzAg = true;
       f(function () {
         c._pzAg = false;
-        try { var e = self.estilo ? self.estilo(id) : null; if (c.svg) PZ.aplicar(c.svg, { escala: e && e.escala, escalaTela: self.escalaTela(id) }); } catch (ePZ) {}
+        try { var e = self.estilo ? self.estilo(id) : null; if (c.svg) PZ.aplicar(c.svg, { escala: e && e.escala, escalaTela: self.escalaTela(id), modelo: !!(e && e.visual) }); } catch (ePZ) {}
       });
     },
     /* ESCALA DA TELA SEM LAYOUT FORÇADO (RODADA 11, 19/12/2026): px de tela por unidade do desenho (metro) = o `getScreenCTM().a` do SVG da vista.
@@ -1267,10 +1350,16 @@
     plantasAbertas: function () { var self = this; return Object.keys(this._cache).filter(function (k) { return self.ehPlanta(k); }); },
     _ptSvg: function (id, ev) {
       var c = this._cache[id]; if (!c || !c.svg || !c.svg.getScreenCTM) return null;
-      var m = c.svg.getScreenCTM(); if (!m) return null;
-      var p = c.svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
-      var q = p.matrixTransform(m.inverse());
-      return [q.x, q.y];
+      /* ⚠ LISO (29/12/2026): getScreenCTM obriga o navegador a refazer estilo e posição NA HORA. O mesmo movimento do mouse perguntava aqui 5 ou 6 vezes, logo depois de o
+         realce mexer no desenho: 4,5 ms por movimento só nisto. A matriz é a mesma enquanto a vista não mexe (mesmo desenho, mesmo viewBox, mesmo tamanho), e no passeio
+         do mouse vale por 200 ms: um painel que empurre a vista sem mudar o tamanho é visto no movimento seguinte. O CLIQUE sempre pergunta de novo. */
+      var g = c._ptM, passeio = ev && ev.type === "pointermove" && !ev.buttons, ag = passeio ? Date.now() : 0;
+      if (!(g && g.svg === c.svg && g.vb === c._vbStr && g.sz === c._sz && (g.ev === ev || (passeio && ag - g.t < 200 && ag >= g.t)))) {
+        var m = c.svg.getScreenCTM(); if (!m) return null;
+        m = m.inverse(); g = c._ptM = { svg: c.svg, vb: c._vbStr, sz: c._sz, t: ag, a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f };
+      }
+      g.ev = ev;
+      return [g.a * ev.clientX + g.c * ev.clientY + g.e, g.b * ev.clientX + g.d * ev.clientY + g.f];
     },
     _ligarInteracao: function (v, id) {
       if (v._d2Ligado) return; v._d2Ligado = true;
@@ -1372,6 +1461,7 @@
         /* 30/11/2026: com a ferramenta Ambiente armada o nome também se arrasta ("cliquei no nome, quero puxar para um lado"); o clique SEM arrastar segue para a ferramenta */
         if (rEl && !(global.BimPlantaModelar && global.BimPlantaModelar.ocupado && global.BimPlantaModelar.ocupado()) && !(AUr && AUr.ferramenta && AUr.ferramenta() === "separador")) {
           var ch = rEl.getAttribute("data-d2-rotulo"), p0 = self._ptSvg(id, ev), o0 = self.rotuloOff(id, ch);
+          if (!o0) { var au0 = String(rEl.getAttribute("data-d2-auto") || "").split(" ").map(Number); if (au0.length === 2 && isFinite(au0[0]) && isFinite(au0[1])) o0 = { dx: au0[0], dz: au0[1] }; }   /* parte de onde o nome ESTÁ na tela (o lugar automático), não do centro do cômodo */
           if (p0) {
             rot = { chave: ch, el: rEl, p0: p0, x: ev.clientX, y: ev.clientY, o0: o0 || { dx: 0, dz: 0 }, moveu: false, dx: 0, dz: 0 };
             try { v.setPointerCapture(ev.pointerId); } catch (eRc) {}

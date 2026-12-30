@@ -173,7 +173,7 @@
       reg["esq-criterios"] = function () { criteriosTela(); return true; };
       return true;
     },
-    lancar: lancar, auditar: auditar, criterios: criteriosTela
+    lancar: lancar, auditar: auditar, criterios: criteriosTela, contexto: contextoCodigo   /* o código de obras em uso: o exaustor e a lista da prefeitura leem o mesmo */
   };
   global.EsqAutoUI = EsqAutoUI;
   if (typeof module !== "undefined" && module.exports) module.exports = EsqAutoUI;

@@ -53,6 +53,8 @@
           ["piso", "Lajes e pisos", "Lance lajes e pisos por contorno", "piso"],
           ["forro", "Forros", "Forro por ambiente", "forro"],
           ["telhado", "Telhado automático", "Águas do telhado a partir das paredes", "telhado-auto"],
+          ["escadas-rampas", "Escadas e rampas", "21 modelos prontos pela norma", "esc-auto"],
+          ["folhas-escadas", "Folhas de escadas e rampas", "Plantas, cortes, guarda-corpo e quantitativo", "esc-folhas"],
           ["escada", "Escadas", "Escada reta entre níveis", "escada"],
           ["rampa", "Rampas", "Rampa com inclinação", "rampa"],
           ["guarda-corpo", "Guarda-corpo", "Guarda-corpo por caminho", "guarda-corpo"],
@@ -62,6 +64,8 @@
           ["modelar-ia", "Modelar com IA", "Peça em palavras o que modelar", "modelar-ia"]],
         ["Conferência",
           ["esquadrias", "Auditar esquadrias", "Confere portas e janelas", "esq-auditar"],
+          ["banheiro-acessivel", "Banheiro acessível", "Acha onde cabe cada peça e lança", "acs-banheiro"],
+          ["folhas-acessibilidade", "Folhas de acessibilidade", "Rota, giros, banheiro com vistas e detalhes", "acs-folhas"],
           ["acessibilidade", "Acessibilidade", "Confere a NBR 9050 no modelo", "acs-auditar"]]]),
       m("acabamentos", "Acabamentos e interiores", "Revestimentos, paginação de piso e parede, móveis e bancadas.", [
         ["Acabamentos",
@@ -268,13 +272,17 @@
     d("incendio", "Prevenção de incêndio", "Extintores, hidrantes e chuveiros", "#FF8A80", "civil", [
       m("protecao", "Proteção contra incêndio", "Medidas exigidas, extintores, sinalização e conferência (regras de Minas Gerais).", [
         ["Projeto",
+          ["painel", "Projeto Legal e Segurança", "Prefeitura, Bombeiro, acessibilidade e folhas num painel só", "proj-legal"],
           ["dados", "Dados de incêndio", "Ocupação, área e medidas exigidas", "inc-dados"],
           ["lancar", "Extintores, placas e luzes", "Lança num clique (regras de MG)", "inc-lancar"],
-          ["auditar", "Auditar incêndio", "Confere o caminhamento e as medidas", "inc-auditar"]]]),
+          ["auditar", "Auditar incêndio", "Confere o caminhamento e as medidas", "inc-auditar"],
+          ["pranchas", "Folhas do Bombeiro", "Quadros, plantas com rota de fuga, memória e detalhes (IT 03 de Minas Gerais)", "inc-folhas"]]]),
       m("hidrantes", "Hidrantes e chuveiros", "Rede, bombas e reserva de incêndio.", [
         ["Combate",
           ["hidrantes", "Hidrantes e chuveiros", "Rede, bombas e reserva", "conexao", HC("inc")]]]),
-      m("alarme", "Detecção e alarme", "Detectores, acionadores e central.")
+      m("alarme", "Detecção e alarme", "Detectores, acionadores e central.", [
+        ["Alarme",
+          ["lancar", "Alarme de incêndio", "Lança acionadores, avisadores e central (IT 14 de Minas Gerais)", "inc-alarme"]]])
     ]),
     d("eletrica", "Elétrica", "Baixa tensão, subestação e aterramento", "#F2B632", "eletrica", [
       m("predial", "Elétrica predial (baixa tensão)", "Pontos, circuitos, quadro, fiação em 3D e documentos.", [
@@ -319,6 +327,7 @@
       m("dutos", "Dutos e ventilação", "Renovação de ar, exaustão, coifas, rede de dutos e piso radiante, com 3D e memorial.", [
         ["Ventilação e dutos",
           ["renovacao", "Renovação de ar", "Ar externo por ambiente e CO2", "vent-renovacao"],
+          ["exaustor-banheiro", "Exaustor de banheiro", "Banheiro sem janela: aparelho, duto e grelha", "exa-auto"],
           ["exaustao", "Exaustão mecânica", "Banheiros, vestiários e garagens", "vent-exaustao"],
           ["coifa", "Coifa de cozinha", "Cozinha profissional: vazão, duto e reposição", "vent-coifa"],
           ["rede-dutos", "Rede de dutos e ventilador", "Medidas, pressão e motor", "vent-dutos"]],

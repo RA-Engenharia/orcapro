@@ -1080,7 +1080,9 @@ function montar(host, opts) {
   var ceuMalha = null, realce = null, realceAp = null;
   /* ⚠ quem decide é a preferência GRAVADA: o fundo branco que o projeto de exemplo liga só na sessão não é escolha da pessoa, e no
      Realista vira céu; Branco ou Preto escolhidos por ela continuam valendo */
+  var VIS3D = null;   /* o MODELO DE VISTA PRONTO valendo no 3D: { t: a ficha, modo, fixo, cont, luz } = o que a pessoa tinha antes (visual3d) */
   function fundoVale() {
+    if (VIS3D && VIS3D.t.fundo) return 'branco';   /* papel liso: sem céu */
     var realista = typeof EST !== 'undefined' && !!EST && !!EST.real, salvo = typeof fundoSalvo !== 'undefined' && fundoSalvo ? fundoSalvo : fundoPref;
     return realista && BimFundo.modo(salvo.fundo) === 'padrao' ? BimFundo.efetivo(salvo.fundo, true) : fundoPref.fundo;
   }
@@ -1121,11 +1123,12 @@ function montar(host, opts) {
     if (css) h.style.background = css;
     else if (S && S._aplicarTema) S._aplicarTema();
     grid.visible = BimFundo.gradeEfetiva(fundoPref.grade, m);
+    if (VIS3D && VIS3D.t.fundo) { scene.background = new THREE.Color(VIS3D.t.fundo); h.style.background = VIS3D.t.fundo; grid.visible = false; }   /* MODELO DE VISTA PRONTO (js/bimvisual.js): o papel dele */
     if (S) S._sujoEm = performance.now();
     if (typeof icLocalMundo !== 'undefined' && icLocalMundo) { var cu = icLocalMundo.getObjectByName('local-ceu'); if (cu) cu.visible = m === 'padrao'; }
     /* o contorno escuro do estilo desenho some no preto: nele fica claro */
     if (typeof estiloD !== 'undefined' && estiloD && estiloD.matLinha) estiloD.matLinha.color.setHex(BimFundo.contorno(m, 0x111111));
-    if (typeof EST !== 'undefined' && EST && EST.mat) EST.mat.color.setHex(BimFundo.contorno(m, 0x151515));
+    if (typeof EST !== 'undefined' && EST && EST.mat) { if (VIS3D && VIS3D.t.linha) EST.mat.color.set(VIS3D.t.linha); else EST.mat.color.setHex(BimFundo.contorno(m, 0x151515)); }
   }
   // ---- sombra de contato (blob radial macio sob o modelo — "assenta" o prédio no chão, barato p/ mobile) ----
   var _chaoTex = (function () {
@@ -3055,6 +3058,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         window.__fotoOcultas = nOc;   /* diagnóstico (lido pelo e2e): quantas malhas a foto escondeu */
       }
       /* 24/12/2026 (só aparece com placa de vídeo, onde as Linhas de contorno vêm ligadas): com uma peça isolada na tela a prancha perdia o contorno das paredes e das louças */
+      /* ⚠ O TRAÇO DO MODELO DE VISTA É DA TELA (30/12/2026): com um modelo de vista em linha (Hidro Colorido) a foto saía com o traço dele, que contorna cada folhinha das plantas, e a vegetação
+         do jardim virava manchas escuras sobre a prancha. Na foto só de linhas vale o contorno que a pessoa tinha antes do modelo; volta no finally. */
+      if (VIS3D && EST.luz && (o.soLinhas || o.soInstalacao)) { bk.traco = [EST.luz, EST.cont]; EST.luz = false; EST.cont = !!VIS3D.cont; try { estArestasSync(); } catch (_) {} }
       if ((bk.temTemp || bk.ocultou) && S._arestasSync) { try { S._arestasSync(); bk.arSync = true; } catch (_) {} }
       renderer.clippingPlanes = [new THREE.Plane(_V3(1, 0, 0), -mn[0]), new THREE.Plane(_V3(-1, 0, 0), mx[0]), new THREE.Plane(_V3(0, 1, 0), -mn[1]),
         new THREE.Plane(_V3(0, -1, 0), mx[1]), new THREE.Plane(_V3(0, 0, 1), -mn[2]), new THREE.Plane(_V3(0, 0, -1), mx[2])];
@@ -3341,6 +3347,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         scene.traverse(function (g) { if (g.userData && g.userData.agregado && g.visible) { bk.cam.push([g, g.visible, g.layers.mask]); g.visible = false; } });
         (bk.mostra || []).forEach(function (m) { bk.cam.push([m, m.visible, m.layers.mask]); m.visible = true; m.layers.set(0); });
       }
+      /* ⚠ SÓ A INSTALAÇÃO TAMBÉM NO CONTORNO (30/12/2026): as Linhas de contorno são UMA malha por modelo, montada com o que a tela mostrava. A foto escondia o piso, o móvel e o eletroduto,
+         mas o contorno deles seguia desenhado e saía em cinza por baixo da planta de água (com placa de vídeo, onde o contorno vem ligado). Remonta com o que ficou na foto; volta no finally. */
+      if (o.soInstalacao && S._arestasSync) { try { S._arestasSync(); bk.arSync = true; } catch (_) {} }
       renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
       if (o.volumes && o.volumes.length) {
         desenharVolumes(o.volumes, cam, W);
@@ -3391,6 +3400,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (bk.voltaSel) { try { bk.voltaSel(); } catch (_) {} }   /* o realce da seleção volta (os materiais da foto já voltaram) */
       if (bk.meioTom) { try { S._meioTom3d(bk.meioTom); } catch (_) {} }   /* o meio-tom da tela volta (depois de devolver os materiais da foto) */
       if (bk.temTemp || bk.temSel) { try { sincronizarAgregado(); } catch (_) {} }
+      if (bk.traco) { EST.luz = bk.traco[0]; EST.cont = bk.traco[1]; try { estArestasSync(); } catch (_) {} }
       if (bk.arSync) { try { S._arestasSync(); } catch (_) {} }
       if (o.instalacoes !== false && !bk.inst) try { setVistaInst(false); } catch (_) {}
       renderer.setPixelRatio(bk.pr); renderer.setSize(tam.x, tam.y, false); renderer.setScissorTest(bk.sc);
@@ -8173,14 +8183,18 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
 
   /* ---- linha oculta: as faces ---- */
   function estLinhaFaces(on) {
-    var mudou = 0;
+    var mudou = 0, Q3 = on && VIS3D && VIS3D.t.cores && window.BimVisualFundo ? VIS3D.t.cores : null, G3 = null;
+    if (Q3) { var mlh = []; S.modelos.forEach(function (mo) { mo.grupo.children.forEach(function (m) { if (m.isMesh) mlh.push(m); }); }); G3 = window.BimVisualFundo.gruposDosMateriais(mlh); }
     estMatsBase().forEach(function (mt) {
       if (on) {
         if (mt.userData._linha) return;
         mt.userData._linha = { c: mt.color.clone(), po: mt.polygonOffset, pf: mt.polygonOffsetFactor, pu: mt.polygonOffsetUnits, r: mt.roughness, me: mt.metalness, ei: mt.envMapIntensity };
         /* vidro continua transparente (e mais claro); o resto, branco */
         var g = (mt.transparent && mt.opacity < 0.95) ? 0.9 : 0.97;
-        mt.color.setRGB(g, g, g);
+        /* MODELO DE VISTA PRONTO (js/bimvisual.js `tres.cores`): cada grupo de peça na cor da ficha; "material" = a cor da própria peça */
+        var g3 = Q3 ? G3[mt.id] || window.BimVisualFundo.grupoDe('', mt.userData.nomeMaterial, mt.userData.tex && mt.userData.tex.classe) : '', c3 = Q3 ? window.BimVisualFundo.cor3d(Q3, g3) : null;
+        if (!c3) mt.color.setRGB(g, g, g); else if (c3 !== 'material') mt.color.set(c3);
+        else if (g3 !== 'tubo' && VIS3D.t.satura != null) { var cs = mt.color.getRGB({}, THREE.SRGBColorSpace), cp = window.BimVisualFundo.tintaDe({ satura: VIS3D.t.satura, clareia: VIS3D.t.clareia }, g3, [cs.r, cs.g, cs.b]); mt.color.setRGB(cp[0], cp[1], cp[2], THREE.SRGBColorSpace); }   /* a cor da peça, amaciada como na foto da vista 2D */
         /* ⚠ o polygonOffset empurra a FACE para trás: a aresta, que está no
            mesmo plano, ganha o teste de profundidade sem z-fighting */
         mt.polygonOffset = true; mt.polygonOffsetFactor = 1; mt.polygonOffsetUnits = 1;
@@ -8250,7 +8264,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var rv = m.geometry.rev2d;   /* REVESTIMENTO COM VOLUME: as linhas vêm prontas do motor (a borda sempre; o contorno de cada pedra só na linha oculta) */
       if (!rv && nVerts(m.geometry) > SNAP_MAX_VERT) { pulados++; return; }
       var arr = arestasDe(m.geometry);
-      if (arr.length) { faixas.push({ ref: m, ini: tot / 3, n: arr.length / 3, arr: arr, soLinha: ehFolhagem(m), M: (m.userData._matFechada || m.matrix).elements }); tot += arr.length; }
+      if (arr.length) { var fol = ehFolhagem(m); faixas.push({ ref: m, ini: tot / 3, n: arr.length / 3, arr: arr, soLinha: fol, folha: fol, M: (m.userData._matFechada || m.matrix).elements }); tot += arr.length; }
       if (rv && rv.pecas && rv.pecas.length) { faixas.push({ ref: m, ini: tot / 3, n: rv.pecas.length / 3, arr: rv.pecas, soLinha: true, M: (m.userData._matFechada || m.matrix).elements }); tot += rv.pecas.length; }
     });
     /* ⚠ a matriz em double e a origem subtraída ANTES do float32 (a lição da
@@ -8291,16 +8305,19 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       var e = EST.ar[mo.mid];
       /* o modelo do editor é refeito a cada edição (objeto novo, mesmo mid) */
       if (e && e.mo !== mo) { estArestasSoltar(e); e = null; }
+      if (e && e.velho) { estArestasSoltar(e); e = null; }
       if (!e) e = EST.ar[mo.mid] = estArestasMontar(mo);
       vivos[mo.mid] = 1;
       e.grupo.position.copy(modelRoot.position); e.grupo.quaternion.copy(modelRoot.quaternion); e.grupo.scale.copy(modelRoot.scale);
       /* o estilo desenho da planta tem as arestas dele: as duas juntas dobrariam o traço */
       e.grupo.visible = !estiloD.on && modelRoot.visible !== false && mo.grupo.visible !== false && !!(EST.luz || EST.cont);
       e.ls.material = EST.luz ? EST.mat : estContMat();   /* linha oculta: o traço dela; contorno: o fino e quieto */
+      /* modelo de vista com cor de planta (js/bimvisual.js): a folha é a mancha de cor; com o traço de cada folhinha ela virava um borrão escuro */
+      var folhaPintada = !!(VIS3D && VIS3D.t.cores && VIS3D.t.cores.planta);
       var fx = e.faixas, sig = 0, k, m, mt, vis;
       for (k = 0; k < fx.length; k++) {
         m = fx[k].ref; mt = m.material;
-        vis = !(fx[k].soLinha && !EST.luz) && m.visible !== false && m.parent === mo.grupo && !(m.userData && (m.userData._solta || m.userData._focoSemCont)) && !(mt && mt.transparent && mt.opacity < 0.15);
+        vis = !(fx[k].soLinha && !EST.luz) && !(fx[k].folha && folhaPintada) && m.visible !== false && m.parent === mo.grupo && !(m.userData && (m.userData._solta || m.userData._focoSemCont)) && !(mt && mt.transparent && mt.opacity < 0.15);
         fx[k].vis = vis;
         sig = (sig * 31 + (vis ? 2 : 1)) | 0;
       }
@@ -8355,12 +8372,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (/^IFC(WALL|SLAB|ROOF|STAIR|RAMP|CURTAINWALL)/.test(t)) return CONT_PESO.forte;
     return /^IFC(DOOR|WINDOW)/.test(t) ? CONT_PESO.media : CONT_PESO.fina;
   }
+  /* ⚠ A TROCA PARCIAL (só as instalações: editar um tubo, mudar o nível de detalhe ou a cor) põe malhas NOVAS no MESMO modelo. A lista de linhas era conferida só
+     pelo modelo, e as peças novas ficavam SEM contorno até a próxima reconstrução inteira (medido em 29/12/2026: 2.570 peças da casa de exemplo). A lista velha segue na
+     tela (as peças que saíram somem dela) até as arestas novas estarem no cache, aos poucos. */
+  S._arestasVelhas = function (mo) { var e = mo && EST.ar[mo.mid]; if (e) e.velho = true; if (mo) delete EST.contIdx[mo.mid]; };
   /* aquece o cache de arestas dos modelos que ainda não têm a LineSegments; devolve true quando TODOS estão prontos */
   function estContAquecer(orcamentoMs) {
     var t0 = performance.now(), pronto = true;
     for (var i = 0; i < S.modelos.length; i++) {
       var mo = S.modelos[i], e = EST.ar[mo.mid];
-      if (e && e.mo === mo) continue;
+      if (e && e.mo === mo && !e.velho) continue;
       var fil = mo.grupo.children, ix = EST.contIdx[mo.mid];
       if (!ix || ix.mo !== mo) ix = EST.contIdx[mo.mid] = { mo: mo, i: 0 };
       while (ix.i < fil.length) {
@@ -8375,7 +8396,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function estContornoTick() {
     if (!S.modelos.length) return;
     estPolyBuckets(true);
-    if (estContAquecer(6)) {
+    /* com a pessoa parada há mais de meio segundo o orçamento é maior: as linhas do modelo recém-aberto chegam em 1 ou 2 s, não em 5 (29/12/2026) */
+    if (estContAquecer(performance.now() - (S._atividadeEm || 0) > 600 ? 16 : 6)) {
       estArestasSync();
       if (FOCO && FOCO.on && FOCO.gh && !FOCO.gh.linhas && !FOCO.refeito) { FOCO.refeito = true; focoAplicar(); }   /* o aquecimento acabou: o fundo da disciplina em foco ganha o contorno dele (uma vez só: malha densa nunca ganha aresta) */
     }
@@ -8393,7 +8415,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._linhasContornoAquecer = function (ms) { var pronto = estContAquecer(ms || 1e9); if (pronto) estArestasSync(); return pronto; };   /* gancho de teste: aquece o cache de arestas de uma vez (o normal é 6 ms por quadro) */
   S._linhasContornoEstado = function () {
     var seg = 0, mods = 0; Object.keys(EST.ar).forEach(function (k) { seg += EST.ar[k].segmentos; mods++; });
-    return { on: !!EST.cont, software: _swGL, modelos: mods, segmentos: seg, aquecido: S.modelos.every(function (mo) { return EST.ar[mo.mid] && EST.ar[mo.mid].mo === mo; }) };
+    /* semLinha = peças na cena que a lista ainda não conhece (a troca parcial das instalações põe malhas novas no MESMO modelo) */
+    var sem = 0; S.modelos.forEach(function (mo) {
+      var e = EST.ar[mo.mid], tem = new Set(); if (!e) return; e.faixas.forEach(function (f) { tem.add(f.ref); });
+      mo.grupo.children.forEach(function (m) { if (m.isMesh && m.userData.expressID != null && !m.userData.semArestas && !tem.has(m) && m.geometry && nVerts(m.geometry) <= SNAP_MAX_VERT && arestasDe(m.geometry).length) sem++; });
+    });
+    return { on: !!EST.cont, software: _swGL, modelos: mods, segmentos: seg, semLinha: sem, ms: Object.keys(EST.ar).reduce(function (t, k) { return t + EST.ar[k].ms; }, 0), aquecido: S.modelos.every(function (mo) { return EST.ar[mo.mid] && EST.ar[mo.mid].mo === mo; }) };
   };
   function estArestasLigar(on) {
     if (on) { estArestasSync(); return; }
@@ -8525,13 +8552,16 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var p = B.planoEstilo(modo), t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
     /* escolha explícita: o estilo desenho da planta sai (os dois disputariam o material) */
     if (estiloD.on && !o.manterDesenho && !o.auto) setEstiloDesenho(false);
+    /* escolha à mão no 3D com um modelo de vista pronto ligado: vale a mão (só no 3D; a planta e a folha seguem o modelo) */
+    if (VIS3D && !o.auto && !o.visual) { if (!EST.cont || !VIS3D.cont) estContorno(VIS3D.cont, true); EST.luzAj = VIS3D.luz; VIS3D = null; fundoAplicar(); }
+    var somV = !!(VIS3D && VIS3D.som > 0);
     EST.modo = p.estilo; if (!o.auto) EST.fixo = true;
     if (!o.naoGravar && !o.auto) { try { localStorage.setItem('orcapro:bim:estilo-visual', EST.modo); } catch (_) {} }
     /* 1) sai do que o modo anterior ligou (cada um restaura o seu) */
     if (!p.arestas && !EST.cont) estArestasLigar(false);
     if (!p.facesClaras) estLinhaFaces(false);
     if (!p.luzNeutra) estLuz(false);
-    if (!p.sombras) estRealista(false);
+    if (!p.sombras && !somV) estRealista(false);
     /* 2) a textura: o mesmo motor dos Materiais realistas, no nível do modo */
     TEXR.nivel = p.pbr ? 'realista' : 'textura'; TEXR.env = p.env; TEXR.relevoLeve = !!(p.pbr && !o.auto);
     if (p.sombras) { var ej = EST.luzAj || estLuzAuto(); if (ej.env != null) TEXR.env = +ej.env; }   /* luz do Realista (estLuzAplicar) */
@@ -8541,13 +8571,44 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (p.facesClaras) estLinhaFaces(true);
     if (p.luzNeutra) estLuz(true);
     if (p.arestas) estArestasLigar(true);
-    if (p.sombras) estRealista(true);
+    if (p.sombras || somV) estRealista(true);
     return pr.then(function () {
       EST.ultimo = { modo: EST.modo, ms: Math.round(((typeof performance !== 'undefined') ? performance.now() : 0) - t0) };
       texAvisar(); estAvisar();
       return estEstado();
     });
   }
+  /* MODELO DE VISTA PRONTO no 3D (29/12/2026, js/bimvisual.js `tres`): estilo, contorno, sombra de sol e papel de fundo, sem gravar por cima da preferência da pessoa.
+     t null = volta ao que ela tinha. ⚠ A luz do sol aqui é a de desenho (macia, a face ao sol quase na cor do material), não a do Realista */
+  function visual3d(t) {
+    if (!estPrevia()) return Promise.resolve(false);
+    if (!t) {
+      if (!VIS3D) return Promise.resolve(false);
+      var a = VIS3D; VIS3D = null; EST.luzAj = a.luz; estContorno(a.cont, true);
+      return estiloVisual(a.modo, { naoGravar: true, visual: true }).then(function () { EST.fixo = a.fixo; fundoAplicar(); return true; });
+    }
+    if (!VIS3D) VIS3D = { modo: EST.modo, fixo: EST.fixo, cont: !!EST.cont, luz: EST.luzAj || null };
+    VIS3D.t = t;
+    /* ⚠ o modelo pesado não ganha sombra (ligarSombras): sem ela, a luz de desenho estourava o branco. Fica a luz de sempre */
+    var tri = 0; S.modelos.forEach(function (mo) { tri += mo.nTri || 0; });
+    var s = t.sombra > 0 && tri <= 1800000 ? t.sombra : 0; VIS3D.som = s; if (EST.real) estRealista(false);
+    if (EST.luz) estLinhaFaces(false);   /* de linha para linha: a textura que sai devolve a cor do material, e a face marcada como branca não era pintada de novo */
+    EST.luzAj = s ? (t.estilo === 'linha' ? { az: 35, el: 52, sol: 1.5 * s + 0.4, hemi: 1.05 - 0.35 * s, fill: 0.1, env: 0, expo: 1 } : { az: 35, el: 48, sol: 1.2 + 1.2 * s, hemi: 0.95 - 0.55 * s, fill: 0.22, env: 0.42, expo: 1.05 }) : VIS3D.luz;
+    estContorno(!!t.arestas && t.estilo !== 'linha', true);
+    return estiloVisual(t.estilo, { naoGravar: true, visual: true }).then(function () { fundoAplicar(); return true; });
+  }
+  S._visual3d = visual3d; S._visual3dOn = function () { return VIS3D ? VIS3D.t : null; };
+  /* o retrato do modelo de vista no 3D, para o teste e o painel de saúde: { grupo: { "nome <tipo> #cor": quantas peças } } */
+  S._visual3dDiag = function () {
+    var ms = [], o = {}, G; S.modelos.forEach(function (mo) { mo.grupo.children.forEach(function (m) { if (m.isMesh) ms.push(m); }); });
+    G = window.BimVisualFundo ? window.BimVisualFundo.gruposDosMateriais(ms) : {};
+    ms.forEach(function (m) {
+      var b = m.userData.matOrig || m.material, u, g, k; if (Array.isArray(b)) b = b[0]; if (!b) return; u = b.userData || {}; g = G[b.id] || '?';
+      k = (u.nomeMaterial || b.name || '') + ' <' + (m.userData.tipo || '') + '> #' + b.color.getHexString() + (u._linha ? '' : ' (cor da peça)');
+      (o[g] = o[g] || {})[k] = (o[g][k] || 0) + 1;
+    });
+    return { linha: EST.mat ? '#' + EST.mat.color.getHexString() : '', luz: !!EST.luz, grupos: o };
+  };
   /* modelo novo chegou (ou a cena mudou): o estilo escolhido vale para ele */
   function estReaplicar() {
     if (!EST.fixo || !estPrevia()) return;
@@ -13554,7 +13615,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
             }
             if (pts.length === 2) segs.push(pts);
           }
-          encadear(segs).forEach(function (c) { if (udT) { c.t = udT.t; c.u = udT.u; } c.ifc = m.userData.tipo || ''; if (m.userData._fase) c.fase = m.userData._fase; if (m.userData.mid === 'edit') c._pid = m.userData.expressID; cortes.push(c); });   /* P6: udT; P8: categoria; P10: status de fase; UNIÃO: _pid */
+          var mtA = m.userData.matOrig || m.material, udA; if (Array.isArray(mtA)) mtA = mtA[0]; udA = (mtA && mtA.userData) || {}; var ehAgua = segs.length > 0 && /^[aá]gua|[aá]gua da piscina|espelho d.[aá]gua/i.test(udA.nomeMaterial || (udA.tex && (udA.tex.material || udA.tex.termo)) || (mtA && mtA.name) || '');   /* a água da piscina no corte não é terra (js/bimgrafico.js chao) */
+          encadear(segs).forEach(function (c) { if (udT) { c.t = udT.t; c.u = udT.u; } if (ehAgua) c.agua = 1; c.ifc = m.userData.tipo || ''; if (m.userData._fase) c.fase = m.userData._fase; if (m.userData.mid === 'edit') c._pid = m.userData.expressID; cortes.push(c); });   /* P6: udT; P8: categoria; P10: status de fase; UNIÃO: _pid */
         }
         /* (b) arestas que se veem */
         arestas2d(m, S._revest ? S._revest.descobertas(m, arestasDe(geo)) : arestasDe(geo), udT);   /* a linha da parede que a pedra tapa não atravessa a elevação */
@@ -14016,6 +14078,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       instImagens: instVet && instVet.imagens && instVet.imagens.length ? instVet.imagens : undefined,
       portas: portas.length ? portas : undefined,
       acima: acimaTopo != null ? acima : undefined, acimaTopo: acimaTopo != null ? acimaTopo : undefined,
+      /* a moldura desta vista (js/bimvisualfundo.js): a foto pintada que vai por baixo das linhas olha do mesmo lugar */
+      quadro: { dir: [dir.x, dir.y, dir.z], up: [upv.x, upv.y, upv.z], r: [r.x, r.y, r.z], O: [O.x, O.y, O.z], n: [plano.normal.x, plano.normal.y, plano.normal.z], c: plano.constant, d0: camPos.clone().sub(O).dot(dir) + 0.5, prof: far - 0.5, forro: !!p6Forro },
       yCorte: (planta && !p6Forro && isFinite(+def.yCorte)) ? +def.yCorte : undefined,   /* WOOD FRAME: a cota do plano (o vetor do quadro corta nela) */
       info: { ms: ms, revestPendente: revPend || undefined, malhas: nMalhas, triCortados: nTri, arestas: nAr, amostras: amostras, px: [W, H], pxPorMetro: Math.round(ppm * 10) / 10, uniao: uniaoInfo || undefined, nivelInst: instVet || undefined, cacheArq: arqCh ? (arqHit ? 'acerto' : 'falta') : undefined } };
   }
@@ -14118,6 +14182,39 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return out.length >= 2 ? out : pts;
   }
   S._vista2d = vista2d;
+  /* O FUNDO PINTADO DA VISTA (29/12/2026, js/bimvisualfundo.js): cor, material, vidro e sombra por baixo do desenho em linha. `q` = o `quadro` que a vista2d devolveu;
+     `jan` = a janela em metros do desenho; `fundo` = a ficha do modelo de vista pronto (js/bimvisual.js). As texturas são as da biblioteca, já carregadas por fundoPreparar */
+  function fundoMalhas(fn, oculta) {
+    var ed = null; try { ed = S._edificacaoAtiva(); } catch (eEd) { ed = null; } ed = ed && ed.exclusoes;
+    modelRoot.traverse(function (m) {
+      if (!m.isMesh || !cadeiaVisivel(m)) return; var ud = m.userData || {};
+      if (ed && ud.expressID != null && ed[ud.mid + ':' + ud.expressID]) return;
+      if (oculta && oculta(ud)) return;
+      fn(m);
+    });
+    acabSoltos.forEach(function (m) {   /* a tinta e o revestimento de face (azulejo, piso do ambiente) são malhas soltas, fora do modelRoot */
+      if (!m.parent || m.visible === false) return; var id = m.userData && m.userData.p4Pintura;
+      if (oculta && id != null && S.meshPorUid['edit:' + id] && oculta(S.meshPorUid['edit:' + id].userData || {})) return;
+      fn(m);
+    });
+  }
+  function fundoVista(q, jan, fundo, o) {
+    var BV = window.BimVisualFundo; if (!BV || !q || !jan || !fundo) return { ok: false, erro: 'sem o motor do fundo' };
+    o = o || {}; var mapas = {}, B = texMotor();
+    Object.keys(TEXR.cache).forEach(function (s) { var e = TEXR.cache[s]; if (e && e.ok && e.tex && e.tex.cor) mapas[s] = e.tex.cor; });
+    var op = {}; Object.keys(o).forEach(function (k) { op[k] = o[k]; }); op.mapas = mapas;
+    return focoSem(function () { var uiV = ocultarUIDaCena(); try {
+      return BV.foto({ THREE: THREE, renderer: renderer, malhas: fundoMalhas, media: function (s) { return B && B.BIB[s] ? B.BIB[s].media : null; },
+        temUv: function (m, t) { try { texUvPeca(m, t); } catch (eU) { return false; } return !!(m.geometry.attributes && m.geometry.attributes.uv); } }, q, jan, fundo, op);
+    } catch (eF) { return { ok: false, erro: String(eF && eF.message || eF) }; } finally { uiV(); } });
+  }
+  /* carrega só a COR das texturas que os materiais do modelo pedem (sem relevo); devolve quando chegaram (ou falharam: aí vale a cor lisa) */
+  function fundoPreparar(fundo) {
+    if (!fundo || !fundo.textura || !texMotor()) return Promise.resolve(0);
+    var sl = {}; estMatsBase().forEach(function (mt) { var t = mt.userData && mt.userData.tex; if (t && t.slug) sl[t.slug] = 1; });
+    return Promise.all(Object.keys(sl).map(function (s) { return texCarregar(s, false); })).then(function (l) { return l.length; });
+  }
+  S._fundoVista = fundoVista; S._fundoPreparar = fundoPreparar;
   plantaCfg.addEventListener('click', function (e) {
     var b = e.target.closest('[data-q]'); if (!b) return; var k = b.getAttribute('data-q');
     if (k === 'cancelar') { plantaCfg.style.display = 'none'; return; }
@@ -16285,6 +16382,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     'polietileno azul': { cor: 0x253c6c, rug: 0.44, met: 0, cc: 0.35, ccr: 0.38, env: 0.6, acab: 'polietileno' }, 'plástico azul': { cor: 0x1d5fae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.3 },
     /* a torneira de boia Fortlev (p. 13 do mesmo catálogo): corpo de ABS e flutuador de PP, medianas da foto */
     'abs branco': { cor: 0xf0f0ee, rug: 0.32, met: 0, cc: 0.4, ccr: 0.18 }, 'abs azul': { cor: 0x2d76ae, rug: 0.42, met: 0, cc: 0.25, ccr: 0.35, env: 0.6 }, 'polipropileno azul': { cor: 0x1c3765, rug: 0.42, met: 0, cc: 0.35, ccr: 0.38, env: 0.6, acab: 'polietileno' }, 'ferro fundido': { cor: 0x3a3d42, rug: 0.55, met: 0.5 },
+    /* SINALIZAÇÃO (js/familiasincsis.js, 29/12/2026): as cores da IT 15 do CBMMG, Anexo A, Tabela 3 (RGB do texto); fotoluminescente = tom claro de desenho */
+    'sinalização azul': { cor: 0x0b4ea2, rug: 0.5, met: 0 }, 'pele clara': { cor: 0xe3b596, rug: 0.62, met: 0 }, 'pele morena': { cor: 0xb57f58, rug: 0.62, met: 0 }, 'pele negra': { cor: 0x6f4630, rug: 0.6, met: 0 }, 'cabelo': { cor: 0x2b1d16, rug: 0.7, met: 0 }, 'piso tátil amarelo': { cor: 0xe0b11c, rug: 0.75, met: 0 }, 'piso tátil preto': { cor: 0x33353a, rug: 0.75, met: 0 },   /* acessibilidade (js/familiasacs.js) */
+    'sinalização verde': { cor: 0x003d00, rug: 0.5, met: 0 }, 'sinalização vermelha': { cor: 0xff0017, rug: 0.45, met: 0, cc: 0.2, ccr: 0.3 }, 'sinalização amarela': { cor: 0xffff00, rug: 0.5, met: 0 }, 'sinalização preta': { cor: 0x000000, rug: 0.5, met: 0 }, 'sinalização branca': { cor: 0xffffff, rug: 0.5, met: 0 }, 'fotoluminescente': { cor: 0xf2f7dc, rug: 0.5, met: 0 },
     'água': { cor: 0xc9dbe2, rug: 0.04, met: 0, cc: 1, ccr: 0.02 },
     /* PISCINA DE FIBRA (js/familiaspiscina.js, 19/10/2026): casco azul de fibra, bordinha branca, água translúcida sobre o casco */
     'fibra azul': { cor: 0x2f86c4, rug: 0.3, met: 0, cc: 0.6, ccr: 0.12 }, 'borda da piscina': { cor: 0xf1f0ea, rug: 0.4, met: 0, cc: 0.3, ccr: 0.2 },
@@ -17626,6 +17726,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     if (S._metc) S._metc.aposRebuild(st);   /* METÁLICA: cotas entre eixos, níveis no 3D e o plano da ferramenta acompanham */
     if (S._cot) S._cot.aposRebuild(st);   /* COTAS: as cotas 3D medem de novo (a peça andou, trocou de perfil, sumiu → órfã) — js/bimcotasui.js */
     if (window.BimInstUI && BimInstUI.aoMudarModelo) BimInstUI.aoMudarModelo();
+    try { if (window.ExaustUI && ExaustUI.aoMudar) ExaustUI.aoMudar(); } catch (eExa) {}   /* EXAUSTOR: banheiro que ficou sem janela para fora (js/exaustui.js; só agenda, não pesa aqui) */
     if (window.BimPropsUI && BimPropsUI.aoMudarModelo) BimPropsUI.aoMudarModelo();   /* P1-C: a paleta de Propriedades acompanha (op, desfazer, refazer, níveis) */
     if (window.BimAnot2DUI && BimAnot2DUI.aposRebuild) BimAnot2DUI.aposRebuild(st);   /* P7: as vistas 2D redesenham a anotação (cota acompanha a peça) e a trava confere */
     if (window.BimTabelaUI && BimTabelaUI.aoMudarModelo) BimTabelaUI.aoMudarModelo();   /* P5: as tabelas abertas (abas) acompanham o modelo */
@@ -17724,6 +17825,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     } catch (_) {}
     recarimbarIdentidade(); tR.c = performance.now();
     agregarOuAdiar(mo);
+    if (S._arestasVelhas) S._arestasVelhas(mo);
     tR.d = performance.now();
     carimbarConsulta();
     editGanchos(st, tR);
@@ -17772,7 +17874,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     });
     if (S._andaime3d) { try { S._andaime3d.fim(mo); } catch (eAnd2) { try { console.warn('[andaime3d]', eAnd2); } catch (_) {} } }
     modelRoot.updateMatrixWorld(true);
-    agregarModelo(mo);
+    agregarOuAdiar(mo);   /* com a planta na frente a mescla espera o 3D voltar, como na edição */
+    if (S._arestasVelhas) S._arestasVelhas(mo);
     if (window.BimSelInst && BimSelInst.aposRebuild) { try { BimSelInst.aposRebuild(); } catch (eSI) {} }   /* o que foi ocultado na vista continua oculto */
     if (S._acima3d && planta.on) S._acima3d.agendar();
     if (S._selInstRefazer) S._selInstRefazer();   /* FLUIDEZ: o realce da peça selecionada acompanha o nível */
@@ -19662,6 +19765,17 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     m.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), Bv.clone().sub(A).normalize());
     return m;
   }
+  function b2Tubo(a, b, r, mat) {   /* barra redonda entre dois pontos 3D (corrimão Ø 40 mm, suporte) */
+    var A = new THREE.Vector3(a.x, a.y, a.z), Bv = new THREE.Vector3(b.x, b.y, b.z), m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, Math.max(A.distanceTo(Bv), 0.01), 14), mat);
+    m.position.copy(A).add(Bv).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), Bv.clone().sub(A).normalize()); return m;
+  }
+  /* todos os balaústres de um guarda-corpo numa malha SÓ: são mais de cem por escada, e um objeto por barra travava a tela */
+  function b2Hastes(L, d, h) {
+    var pos = [], N = 8, i, k; L.forEach(function (q) {
+      for (i = 0; i < N; i++) { var a = i / N * 2 * Math.PI, b = (i + 1) / N * 2 * Math.PI, x0 = q.x + d / 2 * Math.cos(a), z0 = q.z + d / 2 * Math.sin(a), x1 = q.x + d / 2 * Math.cos(b), z1 = q.z + d / 2 * Math.sin(b); pos.push(x0, q.y, z0, x0, q.y + h, z0, x1, q.y + h, z1, x0, q.y, z0, x1, q.y + h, z1, x1, q.y, z1); }
+    }); void k;
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
+  }
   function b2Plano(a, b, z) { return [a, z, b]; }   /* planta (x, z) extrudada em y */
   /* a geometria guardada das peças metálicas (ver S._b2Malhas) e a varredura do fim de cada editRebuild:
      a peça que não apareceu nesta rodada (apagada, mudada, desfeita) tem a malha descartada */
@@ -19718,7 +19832,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     sujar: function () { S.sujar(); },
     vivo: function (mo) { return !!(S && S.alive) && edit.modelo === mo; },
     aoTirar: function (m) { var u = 'edit:' + m.userData.expressID; if (S.meshPorUid[u] === m) delete S.meshPorUid[u]; },
-    aoTrocar: function (mo) { var e = EST.ar[mo.mid]; if (e) { estArestasSoltar(e); delete EST.ar[mo.mid]; } if (EST.luz) estLinhaFaces(true); }
+    aoTrocar: function (mo) { var e = EST.ar[mo.mid]; if (e) { estArestasSoltar(e); delete EST.ar[mo.mid]; } delete EST.contIdx[mo.mid]; if (EST.luz) estLinhaFaces(true); }
   }) : null;
   if (S._revest) S._revest.aoPronto = function () { if (window.Bim2D && Bim2D.revestPronto) Bim2D.revestPronto(); };
   S._metGeoEstado = function (ligar) { if (ligar != null) metGeo.ligado = !!ligar; return { pecas: Object.keys(metGeo.mapa).length, rodada: metGeo.rodada, feitas: metGeo.feitas, ligado: metGeo.ligado }; };
@@ -19945,8 +20059,10 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       return { qto: { comprimento: me.comprimento, area: me.areaForma, volume: me.volume, contagem: 1, massa: c.massa } };
     }
     if (c.tipo === 'escada' && c.escada && c.escada.lances) {
-      var me2 = b2Mat('escada');
-      c.escada.lances.forEach(function (l) {
+      var pmE = (c.escada.par || {}).material, me2 = b2Mat(pmE === 'aco' || pmE === 'madeira' ? pmE : 'escada');
+      /* corpo leve (longarina, degrau, espelho) no lugar do lance maciço; os prismas são patamar, degrau em leque, coluna e viga (js/escadaformas.js) */
+      (c.escada.prismas || []).forEach(function (q) { addMesh(new THREE.Mesh(b2Geo(q.pts.map(function (p) { return [p.x, p.z]; }), null, q.y0, q.y1, b2Plano), me2), c.id, c.ifc, me2); });
+      (c.escada.pecas || c.escada.lances).forEach(function (l) {
         var dx = Math.cos(l.ang), dz = Math.sin(l.ang), rx = -dz, rz = dx;
         var g2 = b2Geo(l.perfil.map(function (q) { return [q.u, q.y]; }), null, -l.largura / 2, l.largura / 2,
           function (u, y, w) { return [l.x + u * dx + w * rx, l.y + y, l.z + u * dz + w * rz]; });
@@ -19957,8 +20073,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       return { qto: { comprimento: md.comprimento, area: md.area, volume: md.volume, contagem: 1 } };
     }
     if (c.tipo === 'rampa' && c.rampa && c.rampa.lances) {   /* P9 — GANCHO: rampa (js/bimestrut.js), como a escada */
-      var mR = b2Mat('escada');
+      var mR = b2Mat((c.rampa.par || {}).material === 'aco' ? 'aco' : 'escada');
       c.rampa.lances.forEach(function (l) {
+        if (l.malha) {   /* segmento em curva: o sólido já vem em triângulos (js/escadaformas.js malhaRampa) */
+          var pR = []; l.malha.forEach(function (t) { t.forEach(function (q) { pR.push(q[0], q[1], q[2]); }); });
+          var gR = new THREE.BufferGeometry(); gR.setAttribute('position', new THREE.Float32BufferAttribute(pR, 3)); gR.computeVertexNormals(); addMesh(new THREE.Mesh(gR, mR), c.id, c.ifc, mR); return;
+        }
         var dx = Math.cos(l.ang), dz = Math.sin(l.ang), rx = -dz, rz = dx;
         addMesh(new THREE.Mesh(b2Geo(l.perfil.map(function (q) { return [q.u, q.y]; }), null, -l.largura / 2, l.largura / 2,
           function (u, y, w) { return [l.x + u * dx + w * rx, l.y + y, l.z + u * dz + w * rz]; }), mR), c.id, c.ifc, mR);
@@ -19974,7 +20094,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         mm.position.set(q.x, q.y + par.altura / 2, q.z); addMesh(mm, c.id, c.ifc, ma);
       });
       (c.guarda.corrimao || []).forEach(function (sg) { addMesh(b2Barra(sg.a, sg.b, par.secCorrimao || 0.05, ma), c.id, c.ifc, ma); });
-      (c.guarda.corrimaos || []).forEach(function (sg) { addMesh(b2Barra(sg.a, sg.b, 0.04, ma), c.id, c.ifc, ma); });   /* P9: corrimãos 1 e 2 */
+      var tubo = par.balaustre || par.soCorrimao;   /* guarda-corpo completo: corrimão redondo, balaústres e travessa (js/bimarq.js completaGuarda) */
+      (c.guarda.corrimaos || []).forEach(function (sg) { addMesh(tubo ? b2Tubo(sg.a, sg.b, 0.02, ma) : b2Barra(sg.a, sg.b, 0.04, ma), c.id, c.ifc, ma); });   /* P9: corrimãos 1 e 2 */
+      (c.guarda.travessas || []).forEach(function (sg) { addMesh(b2Barra(sg.a, sg.b, 0.03, ma), c.id, c.ifc, ma); });
+      (c.guarda.guias || []).forEach(function (sg) { var mgu = b2Mat('concreto'); addMesh(b2Barra(sg.a, sg.b, par.guia || 0.05, mgu), c.id, c.ifc, mgu); });
+      (c.guarda.suportes || []).forEach(function (sg) { addMesh(b2Tubo(sg.a, sg.b, 0.007, ma), c.id, c.ifc, ma); });
+      if ((c.guarda.balaustres || []).length) addMesh(new THREE.Mesh(b2Hastes(c.guarda.balaustres, 0.0127, par.altura - 0.10), ma), c.id, c.ifc, ma);
       var mg = c.medidas || {};
       return { qto: { comprimento: mg.comprimento, area: mg.area, volume: 0, contagem: 1 } };
     }
@@ -20192,6 +20317,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       } else if (sub === 'escada') {
         var ce = b.escada || {}, ang = Math.atan2(p2.z - ini.z, p2.x - ini.x);
         if (Math.sqrt(Math.pow(p2.x - ini.x, 2) + Math.pow(p2.z - ini.z, 2)) < 0.05) { S._hint('Clique a direção um pouco mais longe do primeiro ponto.'); return true; }
+        /* ESCADAS E RAMPAS (js/escautoui.js): o clique vai para a janela da prévia, que calcula e coloca */
+        if (window.EscadaAutoUI && window.EscadaAutoUI.armada()) { window.EscadaAutoUI.ponto({ x: ini.x, z: ini.z, ang: ang }); return true; }
         var H = +ce.desnivel > 0 ? +ce.desnivel : edit.alt;
         var pEsc = { emax: ce.emax, pmin: ce.pmin, piso: ce.piso, tipoId: ce.tipoId, larguraMin: ce.larguraMin };
         var esc = A.escada({ x: ini.x, z: ini.z, ang: ang, base: edit.base, desnivel: H, largura: ce.largura || 1.0, forma: ce.forma || 'reta', giro: ce.giro || 'direita', espessura: ce.espessura || 0.12,
@@ -22587,6 +22714,21 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
    * ===================================================================== */
   var FOCO = { on: false, ver: 0, est: null, dIdx: {}, esc: [], sig: '', mats: {}, gh: null, refeito: false };
   function focoMotor() { return window.BimFoco || null; }
+  /* MODELO DE VISTA DE INSTALAÇÕES (js/bimvisual.js `tres.foco`, 29/12/2026): com o Hidro Colorido escolhido, o 3D mostra a casa translúcida e o tubo na cor dele, como na planta e na folha.
+     É o MESMO foco de disciplina, só que pedido pelo modelo. ⚠ A disciplina que a pessoa pôs na fita manda: o modelo só entra quando ela está em Coordenação, e nada é gravado no BimFoco.
+     ⚠ "Nenhuma" na caixa Destacar também é escolha dela: a casa inteira em tom normal, mesmo com o modelo ligado */
+  function focoVisual() {
+    var v = VIS3D && VIS3D.t.foco && VIS3D.t.foco.disc ? VIS3D.t.foco : null, U = window.BimFocoUI; if (!v) return null;
+    try { if (U && U.livre && U.livre() && U.realce && !U._ehDois(U._ativa) && U.realce() === 'nenhuma') return null; } catch (_) {}
+    return v;
+  }
+  function focoEstado(F) {
+    var est = F.get(), v = focoVisual(); if (!v) return est;
+    /* ⚠ COORDENAÇÃO LIVRE (pedido 259): o modelo de vista põe a casa no fundo, mas não trava o clique — entra como DESTAQUE, não como foco. O destaque que a pessoa escolheu manda */
+    if (est.disc === 'coordenacao') { if (!F.realceDe(est)) est.realce = v.disc; if (F.realceDe(est) === v.disc && v.op) est.fundoOp = est.realceOp = v.op; }
+    else if (est.disc === v.disc && v.op) est.fundoOp = v.op;
+    return est;
+  }
   /* o id do GRUPO entra: o editor refaz as malhas a cada op com o mesmo número delas (mover um tubo) — sem isto o que estava escondido por categoria voltava */
   /* PONTO HIDRÁULICO NO FOCO HIDROSSANITÁRIO (30/11/2026, pedido do Rogério: "com o hidrossanitário selecionado, clicar na pia, nas cubas e nos equipamentos que
      têm pontos hidrossanitários"): a família com conector de água/esgoto (pia, cuba, bancada, máquina, aquecedor, filtro…) é de arquitetura/mobília no cadastro e
@@ -22663,7 +22805,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    var mat = new THREE.MeshBasicMaterial({ color: 0xa4abb3, transparent: true, opacity: FOCO.est ? FOCO.est.fundoOp : 0.12, depthWrite: false, side: THREE.DoubleSide });
+    var fv = FOCO.vis && FOCO.est && ((focoMotor() && focoMotor().realceDe(FOCO.est)) || FOCO.est.disc) === FOCO.vis.disc ? FOCO.vis : null;   /* a casa de fundo na cor do modelo de vista de instalações */
+    var mat = new THREE.MeshBasicMaterial({ color: fv && fv.cor ? fv.cor : 0xa4abb3, transparent: true, opacity: FOCO.est ? FOCO.est.fundoOp : 0.12, depthWrite: false, side: THREE.DoubleSide });
     mat.name = 'foco-fantasma';
     var malha = new THREE.Mesh(geo, mat);
     malha.position.set(orig[0], orig[1], orig[2]); malha.frustumCulled = false; malha.renderOrder = 2;
@@ -22689,7 +22832,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
         }
       }
       linhasGeo = new THREE.BufferGeometry(); linhasGeo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
-      var ln = new THREE.LineSegments(linhasGeo, new THREE.LineBasicMaterial({ color: 0x7d8794, transparent: true, opacity: 0.17, depthWrite: false }));
+      var ln = new THREE.LineSegments(linhasGeo, new THREE.LineBasicMaterial({ color: fv && fv.linha ? fv.linha : 0x7d8794, transparent: true, opacity: fv && fv.opLinha ? fv.opLinha : 0.17, depthWrite: false }));
       ln.position.set(orig[0], orig[1], orig[2]); ln.frustumCulled = false; ln.renderOrder = 3; ln.raycast = function () {};
       grupo.add(ln);
     }
@@ -22701,6 +22844,12 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
      e grava `_sisK` na malha. Cor opaca, na paleta do usuário (Cores por sistema) — não cria material novo por quadro. */
   var FOCO_ELE = {};
   function focoCorDestaque(m, tipo) {
+    var fv = FOCO.vis && FOCO.vis.cores, cv = null;
+    if (fv) {
+      if (tipo === 'eletrica') cv = m.userData._focoCat === 'quadros' ? fv.quadro : fv.eletroduto;
+      else { var kv = m.userData._sisK || 'outros'; cv = fv[window.HidCores && window.HidCores.SISTEMA[kv] || kv] || fv.tubo; }
+      if (cv) { if (!FOCO_ELE[cv]) FOCO_ELE[cv] = new THREE.MeshStandardMaterial({ color: cv, roughness: 0.6, metalness: 0.05 }); return FOCO_ELE[cv]; }
+    }
     if (tipo === 'eletrica') {
       var ke = (m.userData._focoCat === 'quadros') ? 'q' : 'e';
       if (!FOCO_ELE[ke]) FOCO_ELE[ke] = new THREE.MeshStandardMaterial({ color: ke === 'q' ? 0x8a6400 : 0xe09a00, roughness: 0.55, metalness: 0.05 });
@@ -22718,8 +22867,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   function focoAplicar() { var t0F = performance.now(); try { return focoAplicar0(); } finally { var dF = performance.now() - t0F; S._focoStat.n++; S._focoStat.ms += dF; if (dF > S._focoStat.max) S._focoStat.max = dF; } }
   function focoAplicar0() {
     var F = focoMotor(); if (!F) return false;
-    var est = F.get();
-    FOCO.est = est; FOCO.on = F.ativo(est); FOCO.ver = est.versao; FOCO.sig = focoSig();
+    var est = focoEstado(F);
+    FOCO.est = est; FOCO.on = F.ativo(est); FOCO.ver = est.versao; FOCO.sig = focoSig(); FOCO.vis = focoVisual();
     FOCO.dIdx = {};
     S.modelos.forEach(function (mo) { (mo.elementos || []).forEach(function (e) { if (e.disciplina) FOCO.dIdx[(e.uid != null ? e.uid : mo.mid + ':' + e.id)] = e.disciplina; }); });
     var alvoF = F.realceDe && F.realceDe(est) || est.disc;   /* a disciplina que salta: a do foco ou a destacada na Coordenação */
@@ -22778,7 +22927,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   };
   S._tickExtra.push(function () {
     var F = focoMotor(); if (!F) return;
-    if (F.versao() !== FOCO.ver || (FOCO.on && focoSig() !== FOCO.sig)) { FOCO.refeito = false; focoAplicar(); return; }
+    if (F.versao() !== FOCO.ver || focoVisual() !== (FOCO.vis || null) || (FOCO.on && focoSig() !== FOCO.sig)) { FOCO.refeito = false; focoAplicar(); return; }
     if (FOCO.gh) {
       var gg = FOCO.gh.grupo;
       gg.position.copy(modelRoot.position); gg.quaternion.copy(modelRoot.quaternion); gg.scale.copy(modelRoot.scale);
@@ -24447,6 +24596,7 @@ window.BIM = {
   icarEnquadrar: function () { return !!(S && S._icar && S._icar.enquadrar()); },
   _cristalEstado: function () { return (S && S._cristalEstado) ? S._cristalEstado() : null; },   // centro|carregando|abrindo|cubo|sem-cristal
   _cristalPular: function () { if (S && S._cristalPular) S._cristalPular(); },
+  _visual3dDiag: function () { return (S && S._visual3dDiag) ? S._visual3dDiag() : null; },
   _cristalDiag: function () { return (S && S._cristalDiag) ? S._cristalDiag() : null; },
   _cristalCanto: function () { return (S && S._cristalCanto) ? S._cristalCanto() : null; },
   _cristalCongelar: function (ms) { if (S && S._cristalCongelar) S._cristalCongelar(ms); },   // hook de teste: abertura parada em `ms` (null solta)
@@ -24947,6 +25097,9 @@ window.BIM = {
   malhaFontes: function () { return (S && S.modelos ? S.modelos : []).filter(function (m) { return m.malha; }).map(function (m) { return { mid: m.mid, nome: m.nome, bytes: m._fonteMalha ? m._fonteMalha.bytes : null, opcoes: m._fonteMalha ? m._fonteMalha.opcoes : null }; }); },
   ifcFontes: function () { return (S && S.modelos ? S.modelos : []).filter(function (m) { return !m.sintetico && !m.editor && !m.malha; }).map(function (m) { return { mid: m.mid, nome: m.nome, disciplina: m.disciplina, bytes: (m._fonteIfc && m._fonteIfc.byteLength) ? new Uint8Array(m._fonteIfc) : null }; }); },
   vista2d: function (def) { return (S && S._vista2d) ? S._vista2d(def || {}) : { ok: false, erro: 'Visualizador não montado.' }; },
+  visual3d: function (t) { return (S && S._visual3d) ? S._visual3d(t) : Promise.resolve(false); },   /* o modelo de vista pronto no 3D (js/bimvisualui.js) */
+  fundoVista: function (q, jan, fundo, o) { return (S && S._fundoVista) ? S._fundoVista(q, jan, fundo, o) : { ok: false, erro: 'Visualizador não montado.' }; },   /* js/bimvisualfundo.js */
+  fundoPreparar: function (fundo) { return (S && S._fundoPreparar) ? S._fundoPreparar(fundo) : Promise.resolve(0); },
   /* pavimentos do IFC com a cota de MUNDO do piso (y0) e a caixa do modelo — base das plantas e dos níveis do corte */
   pavimentos2d: function () {
     if (!S || !S.modelRoot) return { pav: [], caixa: null };

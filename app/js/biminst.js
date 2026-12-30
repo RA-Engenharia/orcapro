@@ -2330,7 +2330,7 @@
   /* a peca do Hidro e a familia inc-extintor no mesmo ponto (<= 0,5 m na planta, mesmo piso) sao UM extintor: orca-se so a familia */
   function extintorDuplicado(k, estado) {
     return arr(estado && estado.familias).some(function (f) {
-      return f && /inc-extintor/.test(txt(f.famId)) && Math.abs(num(f.x, 0) - k.x) <= 0.5 && Math.abs(num(f.z, 0) - k.z) <= 0.5 && Math.abs(num(f.y, 0) - k.y) <= 2.5;
+      return f && /inc-extintor(?!-apoio|-esp)/.test(txt(f.famId)) && Math.abs(num(f.x, 0) - k.x) <= 0.5 && Math.abs(num(f.z, 0) - k.z) <= 0.5 && Math.abs(num(f.y, 0) - k.y) <= 2.5;
     });
   }
   function itemPeca(k, avaliarFam) {

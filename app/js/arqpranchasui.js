@@ -65,10 +65,16 @@
       arranjo: c.arranjo, fixos: c.fixos, arranjoFormato: c.arranjoFormato, formatosFolha: c.formatosFolha, interiores: c.interiores, municipio: c.municipio, limites: c.limites, rua: c.rua, cotasInternas: c.cotasInternas, beiralNaProjecao: c.beiralNaProjecao, fatores: c.fatores,
       empresa: em.nome ? em : "", responsavel: txt(em.responsavel), registro: txt(em.crea), tituloProfissional: txt(em.titulo),
       obra: txt(ob.nome), proprietario: txt(ob.clienteNome), contratante: txt(ob.clienteNome), local: txt(ob.local || ob.endereco), logo: (ctx && ctx.logo) || null };
+    if (c.legal) o.legal = c.legal;
+    if (c.jogo === "bombeiro") { o.bombeiro = {}; Object.keys(c.bombeiro || {}).forEach(function (k) { o.bombeiro[k] = c.bombeiro[k]; }); if (BMU()) o.bombeiro.dados = BMU().dadosDaObra(); }   /* a ocupação é a dos Dados da edificação, lida agora */
+    if (c.jogo === "acessibilidade") { o.acessibilidade = {}; Object.keys(c.acessibilidade || {}).forEach(function (k) { o.acessibilidade[k] = c.acessibilidade[k]; }); if (BMU()) o.acessibilidade.dados = BMU().dadosDaObra(); }
+    if (c.jogo === "escadas") o.escadas = c.escadas || {};
     if (ctx && ctx.contornoLote) o.contornoLote = ctx.contornoLote;
     /* F1: a folha de renders é a FOTO da cena 3D (BIM.fotoIso), como no hidro; sem o 3D aberto a folha não sai (o gerador avisa) */
     var f3 = (ctx && typeof ctx.foto3d === "function") ? ctx.foto3d : (global.BIM && global.BIM.fotoIso ? function (x) { return global.BIM.fotoIso(x); } : null);
     if (f3) o.foto3d = f3;
+    /* PADRÃO GRÁFICO (29/12/2026): a planta, o corte e a fachada saem do modelo aberto (js/arqvista.js), com a letra e as penas das folhas normais. Desligado em Gerenciar, a folha é a de antes */
+    if (global.BimGrafico && global.BimGrafico.ativo()) { o.grafico = true; try { var MVp = global.BimModeloVista, legalP = /^(legal|bombeiro|acessibilidade|escadas)$/.test(txt(c.jogo)); o.vista = global.ArqVista ? global.ArqVista.provedor(!legalP && MVp && MVp.visualDe ? (MVp.visualDaDisciplina ? MVp.visualDaDisciplina("arquitetura") : MVp.visualDe(null)) : null) : null; /* a folha que vai para a prefeitura e para o Bombeiro não veste modelo de vista: ela segue a norma do órgão */ } catch (eV) { o.vista = null; } }
     if (ctx && ctx.extras && typeof ctx.extras === "object") Object.keys(ctx.extras).forEach(function (k) { if (o[k] == null) o[k] = ctx.extras[k]; });   /* R02: opções do projeto (cores da fachada, rampa, caixa d'água…) */
     /* a linha dos cortes AA (z) e BB (x) escolhida por quem projeta (o exemplo: pela escada e pela caixa d'água); sem ela no contexto, a guardada na memória da obra */
     var ctM = (ctx && ctx.cortes) || cortesOk(cfg && cfg.cortes) || (ctx && ctx.obraKey ? lerMemoria(ctx.obraKey).cortes : null);
@@ -135,17 +141,17 @@
   }
   function html(ctx, cfg) {
     var A = AQ(), em = ctx.empresa || {}, ob = ctx.obra || {}, L = cfg.limites || {}, mun = IX().MUNICIPIOS;
-    var h = '<div data-arq="tela" data-modal-largo="1" style="max-height:72vh;overflow:auto;padding-right:4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px">';
+    var h = '<div data-arq="tela" data-modal-largo="1" style="max-height:72vh;overflow:auto;padding-right:4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px"><style>[data-arq="tela"] fieldset{min-width:0}[data-arq="tela"] select{max-width:100%}</style>';   /* sem isto o nome comprido de um jogo empurra a lista por cima da coluna do lado */
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Folha e escala</b></legend>' +
-      '<label>Jogo <select data-arq="jogo"><option value="executivo"' + (cfg.jogo !== "legal" ? " selected" : "") + '>Executivo (layout, forro, piso, esquadrias, humanizada…)</option><option value="legal"' + (cfg.jogo === "legal" ? " selected" : "") + '>Legal / prefeitura (situação, demolir/construir, planta, cortes, fachadas)</option></select></label><br>' +
+      '<label>Jogo <select data-arq="jogo"><option value="executivo"' + (cfg.jogo !== "legal" && cfg.jogo !== "bombeiro" && cfg.jogo !== "acessibilidade" && cfg.jogo !== "escadas" ? " selected" : "") + '>Executivo (layout, forro, piso, esquadrias, humanizada…)</option><option value="legal"' + (cfg.jogo === "legal" ? " selected" : "") + '>Legal / prefeitura (situação, demolir/construir, planta, cortes, fachadas)</option>' + (BMU() ? '<option value="bombeiro"' + (cfg.jogo === "bombeiro" ? " selected" : "") + ">Corpo de Bombeiros (quadros, plantas com rota de fuga, detalhes)</option>" : "") + (ACU() ? '<option value="acessibilidade"' + (cfg.jogo === "acessibilidade" ? " selected" : "") + ">Acessibilidade (rota da cadeira de rodas, banheiro acessível, detalhes)</option>" : "") + (ESU() ? '<option value="escadas"' + (cfg.jogo === "escadas" ? " selected" : "") + ">Escadas e rampas (plantas, cortes, guarda-corpo, corrimão, quantitativo)</option>" : "") + "</select></label><br>" +
       '<label>Folha <select data-arq="formato">' + A.FORMATOS.map(function (f) { return '<option value="' + f + '"' + (cfg.formato === f ? " selected" : "") + ">" + (f === "AUTO" ? "Automática (menos folhas, ocupação ≥ 55 %)" : f) + "</option>"; }).join("") + "</select></label><br>" +
-      '<label>Escala da planta <select data-arq="escala">' + ["auto", "50", "75", "100"].map(function (e) { return '<option value="' + e + '"' + (String(cfg.escala) === e ? " selected" : "") + ">" + (e === "auto" ? "Automática (1:50 se couber)" : "1:" + e) + "</option>"; }).join("") + "</select></label><br>" +
-      '<label><input type="checkbox" data-arq="cotasint"' + marcado(cfg.cotasInternas) + "> Cotas internas dos ambientes</label></fieldset>";
+      '<label data-arq-so="1">Escala da planta <select data-arq="escala">' + ["auto", "50", "75", "100"].map(function (e) { return '<option value="' + e + '"' + (String(cfg.escala) === e ? " selected" : "") + ">" + (e === "auto" ? "Automática (1:50 se couber)" : "1:" + e) + "</option>"; }).join("") + "</select></label><br>" +
+      '<label data-arq-so="1"><input type="checkbox" data-arq="cotasint"' + marcado(cfg.cotasInternas) + "> Cotas internas dos ambientes</label></fieldset>";
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Numeração e revisão</b></legend>' +
       '<label>Prefixo <input data-arq="prefixo" value="' + esc(cfg.prefixo) + '" size="6"></label> <span class="muted">→ ' + esc(cfg.prefixo) + "-01, " + esc(cfg.prefixo) + "-02…</span><br>" +
       '<label>Revisão <input data-arq="revisao" value="' + esc(cfg.revisao) + '" size="4"></label><br>' +
       '<label>Descrição <input data-arq="descrev" value="' + esc(cfg.descricaoRevisao) + '" style="width:100%"></label></fieldset>';
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Índices urbanísticos</b></legend>' +
+    h += '<fieldset data-arq-so="1" style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Índices urbanísticos</b></legend>' +
       '<label>Limites do município <select data-arq="municipio"><option value="">(informe os limites)</option>' +
       Object.keys(mun).map(function (k) { return '<option value="' + k + '"' + (cfg.municipio === k ? " selected" : "") + ">" + esc(mun[k].nome) + "</option>"; }).join("") + "</select></label><br>" +
       '<span class="muted" style="font-size:12px">O exemplo traz ocupação ≤ 60 % e permeabilidade ≥ 20 %: <b>conferir na lei</b> e no zoneamento do lote.</span><br>' +
@@ -154,11 +160,11 @@
       '<label>Aproveitamento máx. <input data-arq="ca" value="' + esc(L.aproveitamentoMax == null ? "" : L.aproveitamentoMax) + '" size="5"></label><br>' +
       '<label><input type="checkbox" data-arq="beiral"' + marcado(cfg.beiralNaProjecao) + "> Contar o beiral na projeção (ocupação)</label><br>" +
       '<label>Nome da rua <input data-arq="rua" value="' + esc(cfg.rua) + '" style="width:100%" placeholder="vazio = marcado em vermelho"></label></fieldset>';
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>O que gerar</b></legend>' +
+    h += '<fieldset data-arq-so="1" style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>O que gerar</b></legend>' +
       '<label style="display:block"><input type="checkbox" data-arq-cj="capa"' + marcado(cfg.conjuntos.capa === true) + "> Capa com o índice de todas as folhas (ARQ-00)</label>" +
       A.CONJUNTOS.map(function (k) { return '<label style="display:block"><input type="checkbox" data-arq-cj="' + k + '"' + marcado(cfg.conjuntos[k] !== false) + "> " + esc(A.ROTULO_CONJUNTO[k]) + "</label>"; }).join("") +
       /* a FOLHA EXECUTIVA DE CORTES (js/arqexecutiva.js): desmarcada por padrão; no jogo legal fica desmarcada e travada (o jogo legal nunca a leva) */
-      '<label style="display:block"><input type="checkbox" data-arq-cj="executiva"' + marcado(cfg.conjuntos.executiva === true && cfg.jogo !== "legal") + (cfg.jogo === "legal" ? " disabled" : "") + "> " + esc(A.ROTULO_CONJUNTO.executiva) + "</label></fieldset>";
+      '<label style="display:block"><input type="checkbox" data-arq-cj="executiva"' + marcado(cfg.conjuntos.executiva === true && cfg.jogo === "executivo") + (cfg.jogo !== "executivo" ? " disabled" : "") + "> " + esc(A.ROTULO_CONJUNTO.executiva) + "</label></fieldset>";
     h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Carimbo e saída</b></legend>' +
       '<div class="muted" style="font-size:12px">Carimbo RA com o cadastro da empresa e da obra:<br>' + esc(em.nome || "(empresa sem nome no cadastro)") + " · RT " + esc(em.responsavel || "—") + " " + esc(em.crea || "") + "<br>Obra: " + esc(ob.nome || "(sem obra selecionada)") + "</div>" +
       '<label style="display:block"><input type="checkbox" data-arq-out="pdf" checked> PDF vetorial</label><label style="display:block"><input type="checkbox" data-arq-out="dxf" checked> DXF com carimbo</label><label style="display:block"><input type="checkbox" data-arq-out="cad"> Arquivo CAD único (ZIP: DXF com um layout por folha + CTB das penas)</label>' +
@@ -166,8 +172,12 @@
       '<div style="margin:2px 0 6px 0"><button type="button" class="btn ghost" data-arq="instalar-ctb">Instalar penas RA no AutoCAD</button> <span class="muted" data-arq="ctb-msg" style="font-size:12px">O AutoCAD só acha o .ctb na pasta Plot Styles dele (sem isso: \"RA_Arquitetura.ctb (missing)\").</span></div>' +
       '<label style="display:block"><input type="checkbox" data-arq-out="zip"> ZIP com um PDF por folha (PE_&lt;CLIENTE&gt;_&lt;PRANCHA&gt;_RXX)</label><label style="display:block"><input type="checkbox" data-arq-out="pdfFolhas"> Baixar os PDFs por folha soltos (um download por folha)</label>' +
       '<label style="display:block"><input type="checkbox" data-arq-out="abas" checked> Abrir nas abas de folha do BIM</label></fieldset>';
+    if (LMU()) h += LMU().html(cfg.legal, cfg.jogo);
+    if (BMU()) h += BMU().html(cfg.bombeiro, cfg.jogo, ctx && ctx.obra);
+    if (ACU()) h += ACU().html(cfg.acessibilidade, cfg.jogo, cfg.bombeiro);
+    if (ESU()) h += ESU().html(cfg.escadas, cfg.jogo, cfg.acessibilidade || cfg.bombeiro);
     /* ocupa a LARGURA TODA da grade (grid-column:1/-1) e põe ambientes e folhas lado a lado: preso numa coluna só deixava um vazio enorme à direita */
-    h += '<fieldset style="grid-column:1/-1;border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Caderno de interiores</b></legend>' +
+    h += '<fieldset data-arq-so="1" style="grid-column:1/-1;border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Caderno de interiores</b></legend>' +
       '<label style="display:block"><input type="checkbox" data-arq-int="ativo"' + marcado(cfg.interiores && cfg.interiores.ativo) + "> Gerar o caderno de interiores (planta de móveis + vistas por ambiente, folhas A3)</label>" +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:4px">' +
       '<div><div class="muted" style="font-size:12px;margin:0 0 4px">Ambientes (já marcados: os que têm mobiliário ou marcenaria; marque outros e sai a planta e as vistas das paredes, com aviso):</div>' + ambientesInt(ctx, cfg) + "</div>" +
@@ -195,14 +205,20 @@
     var fls = {}; qa("[data-arq-int-f]").forEach(function (e) { fls[e.getAttribute("data-arq-int-f")] = !!e.checked; });
     if (ci) { c.interiores = { folhas: fls, ativo: !!ci.checked, ambientes: ams.length ? ams.filter(function (e) { return e.checked; }).map(function (e) { return e.getAttribute("data-arq-int-amb"); }) : null, prefixo: (base && base.interiores && base.interiores.prefixo) || "INT" }; }
     c.conjuntos = c.conjuntos || {}; qa("[data-arq-cj]").forEach(function (e) { c.conjuntos[e.getAttribute("data-arq-cj")] = !!e.checked; });
-    if (c.jogo === "legal") c.conjuntos.executiva = false;   /* o jogo legal nunca leva a folha executiva, mesmo com a caixa marcada antes de trocar o jogo */
+    if (LMU() && q('[data-leg="prefeitura"]')) { var lg = LMU().daTela(raiz, base && base.legal); if (lg && (lg.prefeitura || (base && base.legal))) c.legal = lg; }
+    if (BMU() && q('[data-bom="uf"]')) { var bm = BMU().daTela(raiz, base && base.bombeiro); if (bm && (c.jogo === "bombeiro" || (base && base.bombeiro))) c.bombeiro = bm; }
+    if (ACU() && (c.jogo === "acessibilidade" || (base && base.acessibilidade))) { var ac = ACU().daTela(raiz, base && base.acessibilidade); if (ac) c.acessibilidade = ac; }
+    if (ESU() && (c.jogo === "escadas" || (base && base.escadas))) { var es = ESU().daTela(raiz, base && base.escadas); if (es) c.escadas = es; }
+    if (c.jogo !== "executivo") c.conjuntos.executiva = false;   /* o jogo legal nunca leva a folha executiva, mesmo com a caixa marcada antes de trocar o jogo */
     return AQ().normalizarConfig(c);
   }
   /* trocou o jogo na tela: no legal a caixa da folha executiva fica desmarcada e travada; no executivo volta a poder ser marcada */
   function sincronizarExecutiva(raiz) {
     var j = raiz.querySelector('[data-arq="jogo"]'), cb = raiz.querySelector('[data-arq-cj="executiva"]');
     if (!j || !cb) return false;
-    var legal = j.value === "legal"; if (legal) cb.checked = false; cb.disabled = legal;
+    var legal = j.value === "legal" || j.value === "bombeiro" || j.value === "acessibilidade" || j.value === "escadas"; if (legal) cb.checked = false; cb.disabled = legal;
+    /* Bombeiro, acessibilidade e escadas têm conteúdo e escala próprios: o que só vale para a arquitetura sai da frente (o valor continua guardado) */
+    var so = legal && j.value !== "legal"; if (raiz.querySelectorAll) Array.prototype.forEach.call(raiz.querySelectorAll("[data-arq-so]"), function (e) { e.style.display = so ? "none" : ""; });
     return legal;
   }
   function baixar(nome, dados, mime) {
@@ -211,6 +227,10 @@
     var d = global.document; if (!d) return false;
     try { var bl = new Blob([dados], { type: mime }), u = URL.createObjectURL(bl), a = d.createElement("a"); a.href = u; a.download = nome; d.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 5000); return true; } catch (e) { return false; }
   }
+  function BMU() { return dep("PscipUI", "./pscipui.js"); }   /* a parte do Corpo de Bombeiros */
+  function ACU() { return dep("AcsFolhasUI", "./acsfolhasui.js"); }   /* a parte da acessibilidade */
+  function ESU() { return dep("EscFolhasUI", "./escfolhasui.js"); }   /* a parte das escadas e rampas */
+  function LMU() { return dep("LegalMunUI", "./legalmunui.js"); }   /* a parte da prefeitura (selo, campos, documentos, limite de tamanho) */
   function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) { /* sem toast */ } }
 
   /* ------------------------------------------------------------ DWG (só no app instalado: o servidor local roda o dxf2dwg do LibreDWG; server/dwg.js) */
@@ -267,7 +287,7 @@
     opc = opc || {};
     var CD = dep("ArqCad", "./arqcad.js"), A = AQ();
     if (!CD || !A || !r || !r.ok) return Promise.resolve({ ok: false, erro: "Sem pranchas geradas para converter em DWG." });
-    var base = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao), o = null;
+    var base = A.nomeArquivo(r.cliente, A.nomeJogo(r), r.revisao), o = null;
     try { o = CD.paraCad(r, { dxfNome: base + ".dxf", dwgNome: base + ".dwg" }); } catch (e) { return Promise.resolve({ ok: false, erro: "O arquivo CAD não montou: " + (e && e.message ? e.message : e) }); }
     if (!o) return Promise.resolve({ ok: false, erro: "O arquivo CAD não montou." });
     var postar = opc.postar || function (dxf) {
@@ -324,7 +344,7 @@
 
   /* ------------------------------------------------------------ gerar */
   /* o nome do PDF/DXF ÚNICO (o de sempre); os por folha e o ZIP levam PE_<CLIENTE>_<PRANCHA>_RXX */
-  function nomeUnico(r) { return (r.prefixo || "ARQ") + "-" + (r.revisao || "R00") + (r.jogo === "legal" ? " projeto legal" : " projeto de arquitetura"); }
+  function nomeUnico(r) { return (r.prefixo || "ARQ") + "-" + (r.revisao || "R00") + ({ legal: " projeto legal", bombeiro: " projeto do Bombeiro", acessibilidade: " projeto de acessibilidade", escadas: " escadas e rampas" }[r.jogo] || " projeto de arquitetura"); }
   function gerar(ctx, cfg, saida) {
     var A = AQ(); saida = saida || { pdf: true, dxf: true, abas: true };
     if (!A) return { ok: false, avisos: ["js/arqpranchas.js não carregou."] };
@@ -336,11 +356,13 @@
     gravarMemoria(ctx.obraKey, c);
     var nome = nomeUnico(r), rm = comDesenho(r, ctx);   /* os ARQUIVOS levam o que foi desenhado à mão; o r da tela fica limpo */
     r.arquivos = [];
-    if (saida.pdf) { var pdf = A.exportar(rm, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
-    if (saida.dxf) { var dxf = A.exportar(rm, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
-    if (saida.cad) { var cad = A.exportar(rm, "cad"), nc = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + "-CAD.zip"; if (cad && baixar(nc, cad, "application/zip")) r.arquivos.push(nc); }
+    function barrado(nm, dd, tp, md) { return r.legal && LMU() ? LMU().barrar(r, nm, dd, tp, md) : false; }   /* prefeitura: arquivo acima do limite não é baixado; a janela do fim oferece Reduzir */
+    if (saida.pdf) { var pdf = A.exportar(rm, "pdf"); if (pdf && !barrado(nome + ".pdf", pdf, "pdf") && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
+    if (saida.dxf) { var dxf = A.exportar(rm, "dxf"); if (dxf && !barrado(nome + ".dxf", dxf, "dxf") && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
+    if (saida.cad) { var cad = A.exportar(rm, "cad"), nc = A.nomeArquivo(r.cliente, A.nomeJogo(r), r.revisao) + "-CAD.zip"; if (cad && baixar(nc, cad, "application/zip")) r.arquivos.push(nc); }
     if (saida.dwg) {   /* assíncrono: o servidor local converte; a promessa fica em r.dwgPromessa (o r volta já com o resto) */
       r.dwgPromessa = gerarDwg(rm, { postar: saida.dwgPostar }).then(function (d) {
+        if (d.ok && barrado(d.nome, d.zip, "dwg", d.dwg)) { toast("O DWG passou do limite da prefeitura: use Reduzir na conferência.", "aviso"); return d; }   /* o limite é do DWG, não do ZIP */
         if (d.ok && baixar(d.nome, d.zip, "application/zip")) { r.arquivos.push(d.nome); toast("DWG gerado: " + d.nome + (d.avisos ? " · " + d.avisos + " aviso(s) do conversor" : ""), d.avisos ? "aviso" : "ok"); }
         else toast("DWG não saiu: " + (d.erro || "falha ao baixar") + (/DWG só no app/.test(d.erro || "") ? "" : " O DXF continua disponível e abre no AutoCAD."), "aviso");
         return d;
@@ -348,7 +370,7 @@
     }
     /* um PDF por folha e o ZIP delas: PE_<CLIENTE>_<PRANCHA>_RXX (cliente do cadastro da obra; revisão da obra, R00 se não houver) */
     if (saida.pdfFolhas) A.arquivosPorFolha(rm).forEach(function (a) { if (baixar(a.nome, a.dados, "application/pdf")) r.arquivos.push(a.nome); });
-    if (saida.zip) { var zip = A.zipDasFolhas(rm), nz = A.nomeArquivo(r.cliente, r.jogo === "legal" ? "JOGO-LEGAL" : "JOGO-EXECUTIVO", r.revisao) + ".zip"; if (zip && baixar(nz, zip, "application/zip")) r.arquivos.push(nz); }
+    if (saida.zip) { var zip = A.zipDasFolhas(rm), nz = A.nomeArquivo(r.cliente, A.nomeJogo(r), r.revisao) + ".zip"; if (zip && baixar(nz, zip, "application/zip")) r.arquivos.push(nz); }
     if (saida.abas) r.abas = abrirNasAbas(r, ctx);
     return r;
   }
@@ -456,6 +478,10 @@
   function abrirEditor(ctx) {
     var FU = FEUI(), r0 = ULTIMO.r;
     ctx = ctx || ULTIMO.ctx || ctxAtual();
+    if (r0 && r0.bombeiro) { toast("As folhas do Bombeiro têm arranjo próprio. O editor vale para as pranchas de arquitetura.", "info"); return false; }
+    if (r0 && r0.escadas) { toast("As folhas de escadas e rampas têm arranjo próprio. O editor vale para as pranchas de arquitetura.", "info"); return false; }
+    if (r0 && r0.acessibilidade) { toast("As folhas de acessibilidade têm arranjo próprio. O editor vale para as pranchas de arquitetura.", "info"); return false; }
+    if (r0 && r0.legal) { toast("As folhas da prefeitura têm arranjo próprio, com o selo no lugar certo. O editor vale para as pranchas de arquitetura.", "info"); return false; }
     if (!FU || !FU.abrir) return false;
     if (!ctx || !ctx.modelo) { toast("Abra o modelo da obra no BIM antes de editar as folhas.", "aviso"); return false; }
     if (!r0 || !r0.diagrama) { r0 = gerar(ctx, lerMemoria(ctx.obraKey), { pdf: false, dxf: false, abas: false }); }
@@ -503,12 +529,35 @@
     return { modelo: st ? { estado: st.estado, ops: (B.editarOps ? B.editarOps() : null), avaliarFam: function (f, t, i) { return B.familiaAvaliar(f, t, i); }, categoriaFam: function (id) { return B.familiaCategoria ? B.familiaCategoria(id) : null; } } : null, pavimentos: pavs, empresa: em, obra: ob, logo: logo,
              obraKey: String((G && G._bimSel) || "geral"), obraId: String((G && G._bimSel) || "") };
   }
-  function abrir(ctx) {
+  /* prefeitura: áreas, o que falta e os arquivos. Reduzir = PDF comprimido; DXF e DWG gerados de novo com a hachura mais aberta (o desenho e as medidas são os mesmos) */
+  var MIME_LEG = { pdf: "application/pdf", dxf: "application/dxf", dwg: "application/zip" };
+  function abrirConferencia(ctx, c, r) {
+    function regerar(tipo) {
+      var o = opcoesDe(ctx, c), l = {}; Object.keys(o.legal).forEach(function (k) { l[k] = o.legal[k]; }); l.hachuraAberta = true; o.legal = l;
+      var r2 = AQ().gerar(ctx.modelo, o); if (!r2 || !r2.ok) return null; r2 = comDesenho(r2, ctx);
+      if (tipo === "dxf") return AQ().exportar(r2, "dxf");
+      return gerarDwg(r2).then(function (d) { return d.ok ? { dados: d.zip, medir: d.dwg } : null; });
+    }
+    return Promise.resolve(r.dwgPromessa).then(function () { return LMU().resultado(r, { regerar: regerar, baixar: function (nome, dados, tipo) { return baixar(nome, dados, MIME_LEG[tipo] || "application/octet-stream"); } }); });
+  }
+  /* Bombeiro: a classificação, o que falta e os quadros-resumo em A4 */
+  function abrirConferenciaBombeiro(r) {
+    return Promise.resolve(r.dwgPromessa).then(function () { return BMU().resultado(r, { quadros: function (z) { var P = dep("Pscip", "./pscip.js"), a = P && P.anexos(z), pdf = a && AQ().exportar(a, "pdf"), nm = nomeUnico(z) + " quadros-resumo.pdf"; if (pdf && baixar(nm, pdf, "application/pdf")) toast("Quadros-resumo: " + nm, "ok"); },
+      mostrar: function (ids) { try { if (global.ProblemaCard) global.ProblemaCard.mostrarNo3D(ids); } catch (e) { /* 3D fechado */ } } }); });
+  }
+  /* a janela do fim, igual para quem gerou pela tela das pranchas e pelo painel Projeto Legal e Segurança: o que falta, os quadros e o Reduzir */
+  function abrirResultado(ctx, c, r) {
+    if (r.bombeiro && BMU()) setTimeout(function () { abrirConferenciaBombeiro(r); }, 0);
+    if (r.escadas && ESU()) setTimeout(function () { Promise.resolve(r.dwgPromessa).then(function () { ESU().resultado(r, { mostrar: function (ids) { try { if (global.ProblemaCard) global.ProblemaCard.mostrarNo3D(ids); } catch (e) { /* 3D fechado */ } } }); }); }, 0);
+    if (r.acessibilidade && ACU()) setTimeout(function () { Promise.resolve(r.dwgPromessa).then(function () { ACU().resultado(r, { mostrar: function (ids) { try { if (global.ProblemaCard) global.ProblemaCard.mostrarNo3D(ids); } catch (e) { /* 3D fechado */ } } }); }); }, 0);
+    if (r.legal && LMU()) setTimeout(function () { abrirConferencia(ctx, c, r); }, 0);
+  }
+  function abrir(ctx, jogo) {
     var U = global.UI; if (!U || !U.modal) return false;
     ctx = ctx || ctxAtual();
     if (!ctx.modelo) { toast("Abra o modelo da obra no BIM antes de gerar as pranchas de arquitetura.", "aviso"); return false; }
-    var cfg = lerMemoria(ctx.obraKey);
-    U.modal("Gerar pranchas de arquitetura — reforma e ampliação", html(ctx, cfg), [
+    var cfg = lerMemoria(ctx.obraKey); if (jogo) { cfg = AQ().normalizarConfig(cfg); cfg.jogo = jogo; }
+    U.modal(jogo === "bombeiro" ? "Gerar folhas do Corpo de Bombeiros" : jogo === "acessibilidade" ? "Gerar folhas de acessibilidade" : jogo === "escadas" ? "Gerar folhas de escadas e rampas" : "Gerar pranchas de arquitetura — reforma e ampliação", html(ctx, cfg), [
       { texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } },
       { texto: "Arranjo…", classe: "ghost", onClick: function () { U.fecharModal(); abrirArranjo(ctx); } },
       { texto: "Caderno executivo (A3)", classe: "ghost", onClick: function () {
@@ -526,6 +575,7 @@
         if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
         U.fecharModal();
         var v = r.verificacao || {};
+        abrirResultado(ctx, c, r);
         if (r.diagrama && FEUI() && FEUI().abrir) setTimeout(function () { abrirEditor(ctx); }, 0);   /* o fim de "Gerar pranchas" abre o editor com o resultado (a tela do toast continua) */
         toast(resumoInteriores(r, c) + r.folhas.length + " folha(s) de arquitetura · sobreposição: texto×texto " + v.textoTexto + ", texto×linha " + v.textoLinha + ", fora da moldura " + v.foraJanela + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : ""), v.total ? "aviso" : "ok");
       } }
@@ -534,7 +584,10 @@
     try { var rzD = global.document.querySelector('[data-arq="tela"]'); ligarDwgNaTela(rzD && rzD.parentNode); } catch (eD) { /* sem DOM */ }
     try {
       var rzJ = global.document.querySelector('[data-arq="tela"]'), sj = rzJ && rzJ.parentNode && rzJ.parentNode.querySelector('[data-arq="jogo"]');
-      if (sj) sj.addEventListener('change', function () { sincronizarExecutiva(rzJ.parentNode); });
+      if (sj) sj.addEventListener('change', function () { sincronizarExecutiva(rzJ.parentNode); }); if (sj && sj.value !== "executivo") sincronizarExecutiva(rzJ.parentNode);
+      if (rzJ && LMU()) LMU().ligar(rzJ.parentNode);
+      if (rzJ && ACU()) ACU().ligar(rzJ.parentNode);
+      if (rzJ && BMU()) BMU().ligar(rzJ.parentNode, { dados: function () { if (global.IncAcsUI && global.IncAcsUI.dados) global.IncAcsUI.dados(); } });
     } catch (eJ) { /* sem DOM */ }
     try {
       var rzC = global.document.querySelector('[data-arq="tela"]'), bC = rzC && rzC.parentNode && rzC.parentNode.querySelector('[data-arq="instalar-ctb"]'), mC = rzC && rzC.parentNode && rzC.parentNode.querySelector('[data-arq="ctb-msg"]');
@@ -558,7 +611,7 @@
     return { ok: true, folhas: r.folhas.length };
   }
 
-  var ArqPranchasUI = { abrir: abrir, gerar: gerar, refazerImagens: refazerImagens, gerarDwg: gerarDwg, sondarDwg: sondarDwg, prepararDwg: prepararDwg, instalarCtbNoAutoCad: instalarCtbNoAutoCad, DWG_SO_NO_APP: DWG_SO_NO_APP, gerarCaderno: gerarCaderno, abrirArranjo: abrirArranjo, abrirEditor: abrirEditor, abrirArranjoTabela: abrirArranjoTabela, moverBloco: moverBloco, soltarBloco: soltarBloco, reorganizar: reorganizar, ultimo: function () { return ULTIMO; },
+  var ArqPranchasUI = { abrir: abrir, gerar: gerar, refazerImagens: refazerImagens, gerarDwg: gerarDwg, abrirResultado: abrirResultado, sondarDwg: sondarDwg, prepararDwg: prepararDwg, instalarCtbNoAutoCad: instalarCtbNoAutoCad, DWG_SO_NO_APP: DWG_SO_NO_APP, gerarCaderno: gerarCaderno, abrirArranjo: abrirArranjo, abrirEditor: abrirEditor, abrirArranjoTabela: abrirArranjoTabela, moverBloco: moverBloco, soltarBloco: soltarBloco, reorganizar: reorganizar, ultimo: function () { return ULTIMO; },
     _int: { html: html, sincronizarExecutiva: sincronizarExecutiva, ligarDwgNaTela: ligarDwgNaTela,  conjuntoDoDiagrama: conjuntoDoDiagrama, areaDeFormato: areaDeFormato, aplicarConfigDoEditor: aplicarConfigDoEditor, salvarDoEditor: salvarDoEditor, resumoInteriores: resumoInteriores, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, configDaTela: configDaTela, html: html, ctxAtual: ctxAtual, abrirNasAbas: abrirNasAbas } };
   global.ArqPranchasUI = ArqPranchasUI;
   if (typeof module !== "undefined" && module.exports) module.exports = ArqPranchasUI;

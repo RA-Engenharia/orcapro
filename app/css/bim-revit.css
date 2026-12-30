@@ -777,13 +777,15 @@
 .d2-papel { fill: var(--d2-papel); }
 .d2-corte { stroke: var(--d2-tinta); stroke-linejoin: miter; }
 .d2-vista { stroke: var(--d2-fraco); fill: none; stroke-linecap: round; }
-.d2-cota line, .d2-eixo, .d2-nivel-l, .d2-tit-l { stroke: var(--d2-tinta); }
+.d2-cota line, .d2-eixo, .d2-nivel-l, .d2-tit-l, .d2-chao-l, .d2-chao-t { stroke: var(--d2-tinta); }
 /* TEXTO DO DESENHO (26/12/2026): Arial normal, a letra de projeto; a fonte da interface do sistema fazia a planta parecer uma tela de site */
 .d2-cota-tx, .d2-nivel-tx, .d2-tit-tx, .d2-tit-esc, .d2-marca-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .d2-tit-tx { font-weight: 700; }
 svg[data-pz-longe] .d2-esq-c { display: none; }
 .d2-cota-pt, .d2-marca-seta, .d2-nivel-tri { fill: var(--d2-tinta); }
-.d2-marca-circ { fill: var(--d2-papel); stroke: var(--d2-tinta); }
+.d2-marca-circ, .d2-norte-c { fill: var(--d2-papel); stroke: var(--d2-tinta); }
+.d2-norte-p { fill: var(--d2-tinta); stroke: var(--d2-tinta); }
+.d2-norte-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); font-weight: bold; }
 .d2-marca { cursor: pointer; }
 /* ⚠ 21/12/2026: a seta é um <path> SEM stroke-width: o "stroke" do hover pegava o padrão de 1 unidade do desenho (= 1 METRO na planta) e o triângulo virava um monstro azul.
    Hover só REALÇA (cor); o tamanho não muda. */
@@ -792,6 +794,9 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .d2-marca:hover .d2-marca-tx { fill: #fff; }
 /* a HACHURA fica atrás do contorno: cinza na vista 2D (24/12/2026); na folha e no PDF o token não existe e ela segue a tinta de sempre */
 .d2-svg pattern line { stroke: var(--d2-hach, var(--d2-tinta)); }
+/* ⚠ LISO (29/12/2026): sem isto o navegador recalcula o ajuste fino de cada letra da planta a cada passo do zoom (o tamanho na tela muda): 24 passos custavam 357 ms só de medida
+   de texto na planta de exemplo, e com a letra geométrica custam 160. O desenho também fica igual em todo zoom (a letra não "pula" de largura), como no papel. */
+.d2-svg text { text-rendering: geometricPrecision; }
 .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #000000; --d2-divisa: #000000; }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #ffffff; --d2-divisa: #ffffff; }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern :is(line, path) { stroke: var(--d2-hach); }
@@ -804,6 +809,22 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #ffffff; }
 .d2-acima-l { stroke: var(--d2-acima, #000000); fill: none; stroke-linecap: butt; }
 .d2-acima-tx { fill: var(--d2-acima, #000000); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
+/* PADRÃO GRÁFICO (29/12/2026, js/bimgrafico.js): a hierarquia do desenho. Os cinzas escuros vêm por variável porque no papel escuro
+   eles precisam CLAREAR para ter o mesmo peso; a folha e o PDF usam o valor de reserva. A parede cinza da vista é a da folha. */
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-t-esq: #dfe3e8; --d2-t-cob: #ccd1d8; --d2-t-esc: #b4bac3; --d2-t-lou: #a7aeb8; --d2-t-piso: #8c94a0; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#dcdcdc"] { fill: #48515e; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#9a9a9a"] { fill: #6d7787; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon):is([fill="#efefef"], [fill="#d9d9d9"]) { fill: #343c47; }
+.bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d #d2-nm-alv line { stroke: #8c94a0 !important; }
+.d2-acima-cz .d2-acima-tx { fill: var(--d2-t-piso, #6b7178); }
+/* INSTALAÇÃO DE FUNDO: na planta de Coordenação, fora das abas de instalação, o tubo e o eletroduto ficam finos e claros atrás da
+   arquitetura (data-d2-leve na vista, data-rv-inst na casca). ⚠ opacidade do TRAÇO e do cheio, não do grupo: a do grupo faz o navegador
+   montar uma camada à parte e o arrastar da planta perde quadros */
+.bim-revit:not([data-rv-inst]) [data-d2-leve] :is(.d2-inst, .d2-eleref, [data-cat*="|inst:"], [data-cat*="|fundo:"]:is([data-cat^="OST_Elec"], [data-cat^="OST_Light"], [data-cat^="OST_Pipe"], [data-cat^="OST_PlumbingEquip"], [data-cat^="OST_Mech"], [data-cat^="OST_Duct"], [data-cat^="OST_Conduit"])) { stroke-opacity: .26; fill-opacity: .26; }
+.bim-revit:not([data-rv-inst]) [data-d2-leve] :is(.d2-inst :is(line, circle, rect, polygon, path), [data-cat*="|inst:"]) { stroke-width: 1px !important; }
+/* o texto do tubo (ø25, C1-a) e o tracejado "por cima" da peça de instalação não ajudam quem está na arquitetura */
+.bim-revit:not([data-rv-inst]) [data-d2-leve] :is(.d2-inst-tx, .d2-eleref-tx, .d2-seta-esc, .d2-p6-sobre-louca) { visibility: hidden; }
+.bim-revit:not([data-rv-inst]) [data-d2-leve] .d2-inst-img { opacity: .35; }
 /* P6 (js/bimmodelovista.js): estilos de objeto RA — meio-tom, marcas de elevação e de chamada, região de recorte */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #808080; }
 .bim-revit[data-rv-tema="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #90949a; }
@@ -1370,3 +1391,23 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-status-aj { display: flex; gap: 4px; margin-left: auto; margin-right: 12px; }
 .rv-status-ajb { font: inherit; font-size: 11px; padding: 1px 8px; border: 1px solid var(--rv-borda, #c8ccd2); border-radius: 4px; background: var(--rv-painel, #fff); color: var(--rv-painel-tx, #222); cursor: pointer; white-space: nowrap; }
 .rv-status-ajb:hover { background: #e6f0fb; border-color: #3b82f6; }
+/* MODELOS DE VISTA PRONTOS (js/bimvisualui.js): a galeria. A miniatura é o próprio modelo desenhado em pequeno, então o cartão não põe cor nenhuma por cima dela */
+.bvz-onde { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
+.bvz-onde label, .bvz-cotas { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
+.bvz-cotas { margin-top: 14px; }
+.bvz-sec { font-size: 13px; font-weight: 600; margin: 18px 0 8px; color: var(--texto); }
+.bvz-sec:first-of-type { margin-top: 4px; }
+.bvz-sec:focus { outline: none; }
+.bvz-ir { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.bvz-3d { font-style: normal; font-weight: 500; font-size: 11px; color: var(--aco); margin-left: 4px; }
+.bvz-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.bvz-item { display: flex; flex-direction: column; gap: 2px; padding: 0 0 10px; border: 1px solid var(--linha); border-radius: 6px; background: var(--surface); color: var(--texto); text-align: left; font: inherit; cursor: pointer; overflow: hidden; }
+.bvz-item > b, .bvz-item > i, .bvz-item > span:not(.bvz-mini) { padding: 0 11px; }
+.bvz-item > b { font-size: 14px; margin-top: 8px; }
+.bvz-item > i { font-style: normal; font-size: 12px; color: var(--texto-fraco); }
+.bvz-item > span:not(.bvz-mini) { font-size: 12px; line-height: 1.4; margin-top: 3px; color: var(--texto-fraco); }
+.bvz-mini { display: block; border-bottom: 1px solid var(--linha); }
+.bvz-mini svg { display: block; width: 100%; height: auto; }
+.bvz-item:hover { border-color: var(--linha-forte); }
+.bvz-item:focus-visible { outline: 3px solid var(--aco-claro); outline-offset: 2px; }
+.bvz-item[aria-selected="true"] { border-color: var(--aco); box-shadow: 0 0 0 2px var(--aco); }

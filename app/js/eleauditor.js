@@ -318,6 +318,8 @@
          ids "elecp-…" — NBR 5410 6.2.11.1.9) não tem ponto junto por natureza: é do eletroduto. Antes cada uma saía "caixa sem ponto"
          com a sugestão de TIRAR a caixa que a norma pede */
       if (c.dono || ehTue[c.id] || c.ladoSanca) return;
+      /* a caixa do EXAUSTOR (js/exaustauto.js, "exab-<cômodo>-ponto", 29/12/2026) alimenta o aparelho ao lado: a correção "Tirar a caixa" deixava o exaustor sem força. Só vale com o exaustor daquele cômodo no modelo */
+      var mx = /^(exab-.+-)ponto$/.exec(String(c.id)); if (mx && arr(est && est.familias).some(function (f) { return f && String(f.id).indexOf(mx[1]) === 0; })) return;
       if (/^elecp-/.test(String(c.id))) {
         if (chegaEletroduto(c)) return;
         p("ELE_CAIXA_SOLTA", "aviso", "C", "Caixa de passagem " + c.id + " sem eletroduto", "Nenhum eletroduto chega nesta caixa de passagem: o ponto dela foi tirado ou relançado e a rede foi refeita por outro caminho, ou o eletroduto que chegava nela foi apagado (o orçamento conta a caixa).", [c.id],

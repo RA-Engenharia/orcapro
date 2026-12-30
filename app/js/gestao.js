@@ -11174,6 +11174,8 @@
       try { if (window.EleAutoUI) EleAutoUI.registrar(reg, self); } catch (eEle) {}
       /* INCÊNDIO E ACESSIBILIDADE (21/10/2026): Arquitetura › Incêndio e acessibilidade — dados, lançar, auditar (js/incacsui.js) */
       try { if (window.IncAcsUI) IncAcsUI.registrar(reg, self); } catch (eInc) {}
+      try { if (window.ProjLegalUI) ProjLegalUI.registrar(reg); } catch (ePl) {}   /* PROJETO LEGAL E SEGURANÇA (29/12/2026): o painel dos 4 cartões (js/projlegalui.js) */
+      try { if (window.ExaustUI) ExaustUI.registrar(reg, self); } catch (eExa) {}   /* EXAUSTOR DE BANHEIRO (29/12/2026): Instalações › Ventilação (js/exaustui.js) */
 
       /* PRÉ-LANÇAR ESTRUTURA (21/10/2026): Estrutura › Pré-lançamento — lançar, auditar, quantitativo, IFC e critérios (js/concui.js) */
       try { if (window.ConcUI) ConcUI.registrar(reg, self); } catch (eConc) {}
@@ -17487,11 +17489,12 @@
           var sel = vistas.filter(function (v) { return ids.indexOf(v.id) >= 0; });
           var d = Empresa.dados ? Empresa.dados() : {};
           var obraNome = ""; try { var o = Store.obter(eid(), "obras", self._bimSel); obraNome = (o && o.nome) || ""; } catch (e) {}
-          var pr = Prancha.deVistas({ nome: document.getElementById("pr-nome").value || "Pranchas", formato: document.getElementById("pr-form").value,
+          var prNorma = window.FolhaNorma ? FolhaNorma.paraConjuntoNovo(self._prRegs ? self._prRegs() : []) : null, prFmt1 = document.getElementById("pr-form").value, prOri = prNorma && prFmt1 === "A4" ? "retrato" : undefined;   /* só projeto novo nasce na norma nova */
+          var pr = Prancha.deVistas({ norma: prNorma, orientacao: prOri, nome: document.getElementById("pr-nome").value || "Pranchas", formato: document.getElementById("pr-form").value,
             porFolha: +document.getElementById("pr-por").value || 4, vistas: sel,
             carimbo: { empresa: d.nome || "", responsavel: d.responsavel || "", registro: d.crea ? "CREA " + d.crea : "", obra: obraNome, data: new Date().toLocaleDateString("pt-BR") } });
           if (prTpl && prTpl.coluna && prTpl.coluna.length && !(pr.coluna || []).length) pr.coluna = JSON.parse(JSON.stringify(prTpl.coluna));   /* B6: as notas do template */
-          if (prTpl && prTpl.carimbo && prTpl.carimbo.modelo === "RA") { pr.carimbo.modelo = "RA"; pr = Prancha.deVistas({ nome: pr.nome, formato: pr.formato, porFolha: +document.getElementById("pr-por").value || 4, vistas: sel, carimbo: pr.carimbo, coluna: pr.coluna }); }   /* o template RA traz o carimbo RA (a grade refeita na geometria dele) */
+          if (prNorma || (prTpl && prTpl.carimbo && prTpl.carimbo.modelo === "RA")) { pr.carimbo.modelo = "RA"; pr = Prancha.deVistas({ norma: prNorma, orientacao: prOri, nome: pr.nome, formato: pr.formato, porFolha: +document.getElementById("pr-por").value || 4, vistas: sel, carimbo: pr.carimbo, coluna: pr.coluna }); }   /* o template RA traz o carimbo RA (a grade refeita na geometria dele); na norma nova é sempre ele: o Simples tem letra abaixo de 2,5 mm */
           pr.obraId = String(self._bimSel); pr.criadoEm = new Date().toISOString();
           if (!pr.id) delete pr.id;
           if (!Store.salvar(eid(), "bim_pranchas", pr)) { UI.toast("Não consegui salvar a prancha.", "erro"); return; }

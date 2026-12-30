@@ -209,6 +209,35 @@
   /* B5 (js/biminst.js): sistema → IfcDistributionSystemEnum; peça → PredefinedType */
   var SISTEMA_IFC = { agua_fria: "DOMESTICCOLDWATER", agua_quente: "DOMESTICHOTWATER", esgoto: "SEWAGE", ventilacao: "VENT", pluvial: "STORMWATER", eletrica: "ELECTRICAL", ar: "AIRCONDITIONING", bandeja: "ELECTRICAL" };   /* P12: eletrocalha */
   var PECA_IFC = { ralo_sifonado: "FLOORTRAP", ralo_seco: "FLOORWASTE", caixa_sifonada: "GULLYTRAP", espera_maquina: "BEND", caixa_4x2: "POWER", caixa_4x4: "POWER", caixa_octogonal: "POWER" };
+  /* INCÊNDIO E ACESSIBILIDADE (29/12/2026): a classe de cada peça de segurança. Antes saíam TODAS como IfcBuildingElementProxy (objeto genérico): quem abria o arquivo
+     não conseguia filtrar "alarme", "sensor" ou "hidrante". ⚠ só classe e PredefinedType que existem no IFC4 e no 4.3; onde o esquema não tem o tipo (extintor,
+     interfone, barra antipânico) vai USERDEFINED, com o nome do tipo da peça no ObjectType, como a regra CorrectPredefinedType pede. Sem linha aqui, segue proxy. */
+  function classeSeguranca(famId, v, x43) {
+    v = v || {}; var FT = "IFCFIRESUPPRESSIONTERMINAL";
+    switch (famId) {
+      case "inc-extintor": case "inc-extintor-esp": return [FT, "USERDEFINED"];
+      case "inc-hidrante": return [FT, v.Mangotinho ? "HOSEREEL" : "FIREHYDRANT"];
+      case "inc-recalque": return [FT, "BREECHINGINLET"];
+      case "inc-hidrante-urbano": return [FT, "FIREHYDRANT"];
+      case "inc-acionador": return v.Funcao === "Bomba" ? ["IFCSWITCHINGDEVICE", "STARTER"] : ["IFCALARM", "MANUALPULLBOX"];
+      case "inc-avisador": case "acs-alarme": return ["IFCALARM", v.Som === false ? "LIGHT" : "SIREN"];
+      case "inc-detector": return ["IFCSENSOR", { "fumaça": "SMOKESENSOR", "calor": "HEATSENSOR", "chama": "FIRESENSOR", "gás": "GASSENSOR" }[v.Principio] || "FIRESENSOR"];
+      case "inc-central": return v.Equipamento === "Bateria" ? ["IFCELECTRICFLOWSTORAGEDEVICE", "BATTERY"] : ["IFCUNITARYCONTROLELEMENT", v.Equipamento === "Repetidor" ? "INDICATORPANEL" : "ALARMPANEL"];
+      case "inc-telefone": return ["IFCCOMMUNICATIONSAPPLIANCE", "USERDEFINED"];
+      case "inc-luminaria": return ["IFCLIGHTFIXTURE", "SECURITYLIGHTING"];
+      case "inc-ilum-esp": return v.Modelo_luz === "central" ? ["IFCELECTRICFLOWSTORAGEDEVICE", "BATTERY"] : ["IFCLIGHTFIXTURE", "SECURITYLIGHTING"];
+      case "inc-compart": return v.Peca === "damper" ? ["IFCDAMPER", "FIREDAMPER"] : null;
+      case "inc-vga": return ["IFCVALVE", "CHECK"];
+      case "exa-parede": case "exa-teto": case "exa-luminaria": return ["IFCFAN", "TUBEAXIAL"];
+      case "exa-linha": return ["IFCFAN", "USERDEFINED"];   /* fluxo misto (ficha S&P TD): o esquema só tem axial e centrífugo */
+      case "exa-veneziana": return ["IFCAIRTERMINAL", "LOUVRE"];
+      case "exa-boca": case "exa-grelha-porta": return ["IFCAIRTERMINAL", "GRILLE"];
+      case "exa-chapeu": return ["IFCSTACKTERMINAL", "COWL"];
+      case "inc-antipanico": return ["IFCDISCRETEACCESSORY", "USERDEFINED"];
+      case "inc-placa": case "inc-placa-it15": case "acs-placa": return x43 ? ["IFCSIGN", "PICTORAL"] : null;   /* IfcSign só existe no 4.3 */
+    }
+    return null;
+  }
   /* conexão deduzida → PredefinedType: tubo e duto (IfcPipeFittingTypeEnum =
      IfcDuctFittingTypeEnum) e eletroduto (IfcCableCarrierFittingTypeEnum) */
   var CONEXAO_TUBO = { joelho90: "BEND", joelho45: "BEND", te: "JUNCTION", te_reducao: "JUNCTION", juncao: "JUNCTION", juncao_reducao: "JUNCTION", curva90: "BEND", curva45: "BEND", cruzeta: "JUNCTION", luva: "CONNECTOR", reducao: "TRANSITION" };
@@ -1109,11 +1138,11 @@
         return true;
       }
       if (c.tipo === "escada") {
-        if (!c.escada || !arr(c.escada.lances).length) { avisos.push("escada " + c.id + " sem lances calculados (parâmetros inválidos) — ficou de fora"); return true; }
+        if (!c.escada || !(arr(c.escada.lances).length || arr(c.escada.prismas).length)) { avisos.push("escada " + c.id + " sem lances calculados (parâmetros inválidos) — ficou de fora"); return true; }
         escadaB2(c); return true;
       }
       if (c.tipo === "guarda") {
-        if (!c.guarda || !arr(c.guarda.montantes).length) { avisos.push("guarda-corpo " + c.id + " sem caminho válido — ficou de fora"); return true; }
+        if (!c.guarda || !(arr(c.guarda.montantes).length || arr(c.guarda.suportes).length)) { avisos.push("guarda-corpo " + c.id + " sem caminho válido — ficou de fora"); return true; }
         guardaB2(c); return true;
       }
       if (c.tipo === "rampa") {   /* P9 — GANCHO */
@@ -1445,25 +1474,30 @@
     function escadaB2(c) {
       var es = c.escada, par = es.par || {}, calc = es.calc || {}, md = c.medidas || {};
       var nv = nivelDaPeca(c, num(par.base, c.cy - c.altura / 2)), plE = placement(nv.pl, [0, 0, 0]);
-      var L2 = par.forma === "L", U2 = par.forma === "U", tipoRef = "Escada " + (L2 ? "em L" : (U2 ? "em U" : "reta")) + " " + md.espelhos + " espelhos";   /* P9: U */
+      var L2 = par.forma === "L", U2 = par.forma === "U", FN = { retaP: ["reta com patamar", "TWO_STRAIGHT_RUN_STAIR"], tres: ["em três lances", "TWO_QUARTER_TURN_STAIR"], leque: ["em leque", "QUARTER_WINDING_STAIR"], caracol: ["caracol", "SPIRAL_STAIR"], helicoidal: ["helicoidal", "CURVED_RUN_STAIR"] }[par.forma];
+      if (par.forma === "retaP" && arr(es.lances).length > 2) FN = [FN[0], "USERDEFINED"];
+      var tipoRef = "Escada " + (FN ? FN[0] : (L2 ? "em L" : (U2 ? "em U" : "reta"))) + " " + md.espelhos + " espelhos";   /* P9: U */
       /* a estrutura IFC4 usual da escada: o IfcStair no
          nível, SEM corpo próprio, agregando por IfcRelAggregates um
          IfcStairFlight por lance e o IfcSlab LANDING do patamar; cada parte com
          ObjectPlacement RELATIVO ao do IfcStair e fora da contenção do nível
          (quem está no nível é o todo). O guarda-corpo vai à parte (IfcRailing
          no nível), mesmo quando hospedado na escada. */
-      var est = peca(c.id, "IFCSTAIR", "Escada " + c.id, tipoRef, plE, null, [E(L2 ? "QUARTER_TURN_STAIR" : (U2 ? "HALF_TURN_STAIR" : "STRAIGHT_RUN_STAIR"))], 0, nv, { mapa: "escada" });
-      var partes = [], volTot = 0, matE = MAT_EDITOR.escada;
+      var est = peca(c.id, "IFCSTAIR", "Escada " + c.id, tipoRef, plE, null, [E(L2 ? "QUARTER_TURN_STAIR" : (U2 ? "HALF_TURN_STAIR" : (FN ? FN[1] : "STRAIGHT_RUN_STAIR")))], 0, nv, { mapa: "escada" });
+      var partes = [], volTot = 0, matE = par.material === "aco" ? "Aço" : (par.material === "madeira" ? "Madeira serrada" : MAT_EDITOR.escada);
+      function solPrisma(q, nome) { var Cq = semRepetido(arr(q.pts).map(function (p) { return [p.x, -p.z]; })), s = extrudado(perfilPoli(Cq, null, null, "escada " + c.id + ", " + nome), pos3([0, 0, num(q.y0, 0) - nv.elevacao]), num(q.y1, 0) - num(q.y0, 0)); pintar(s, matE); return s; }
+      function solPeca(l, nome) { var du = [Math.cos(l.ang), 0, Math.sin(l.ang)], dw = [-Math.sin(l.ang), 0, Math.cos(l.ang)], W = num(l.largura, 0), s = extrudado(perfilPoli(poligonoSimples(arr(l.perfil).map(function (q) { return [q.u, q.y]; })), null, null, "escada " + c.id + ", " + nome), pos3(W2I([l.x - W / 2 * dw[0], l.y, l.z - W / 2 * dw[2]], nv), cena2ifc(dw), cena2ifc(du)), W); pintar(s, matE); return s; }
       es.lances.forEach(function (l, i) {
         var du = [Math.cos(l.ang), 0, Math.sin(l.ang)], dw = [-Math.sin(l.ang), 0, Math.cos(l.ang)], W = num(l.largura, 0);
         var org = W2I([l.x - W / 2 * dw[0], l.y, l.z - W / 2 * dw[2]], nv);
         var pts = poligonoSimples(arr(l.perfil).map(function (q) { return [q.u, q.y]; }));
         var A = Math.abs(areaS(pts));
         /* perfil no plano (u, y): x = u, y = cima; extrusão na largura (+w) */
-        var sol = extrudado(perfilPoli(pts, null, null, "escada " + c.id + ", lance " + (i + 1)), pos3(org, cena2ifc(dw), cena2ifc(du)), W);
-        pintar(sol, matE);
+        var sols = es.pecas ? es.pecas.filter(function (q) { return q.lance === i; }).map(function (q) { return solPeca(q, q.papel); }) : [extrudado(perfilPoli(pts, null, null, "escada " + c.id + ", lance " + (i + 1)), pos3(org, cena2ifc(dw), cena2ifc(du)), W)];
+        if (es.pecas) A = es.pecas.filter(function (q) { return q.lance === i; }).reduce(function (s, q) { return s + Math.abs(areaS(arr(q.perfil).map(function (v) { return [v.u, v.y]; }))) * q.largura; }, 0) / (W || 1);
+        else pintar(sols[0], matE);
         var k = Math.round(num(l.k, 0)), chave = c.id + ":lance" + (i + 1);
-        var fl = peca(chave, "IFCSTAIRFLIGHT", "Lance " + (i + 1) + " da escada " + c.id, k + " espelhos", placement(plE, [0, 0, 0]), forma([sol], "SweptSolid"),
+        var fl = peca(chave, "IFCSTAIRFLIGHT", "Lance " + (i + 1) + " da escada " + c.id, k + " espelhos", placement(plE, [0, 0, 0]), forma(sols, "SweptSolid"),
           [String(k), String(Math.max(0, k - 1)), R(calc.e), R(calc.p), E("STRAIGHT")], 0, nv, { parte: c.id, mapa: "lance" });
         ligarMaterial(fl, matE);
         /* P1-D: Pset_StairFlightCommon e o NetVolume do lance saem do registro */
@@ -1471,6 +1505,20 @@
         origemPset(fl, [["Escada", "IFCIDENTIFIER", c.id]]);
         fl.volume = r6(A * W); volTot += A * W; partes.push(fl.ent);
       });
+      /* as formas do js/escadaformas.js: cada patamar é um IfcSlab LANDING; degraus em leque, espelhos, coluna e vigas formam o lance curvo */
+      var prs = arr(es.prismas), curv = prs.filter(function (q) { return q.papel !== "patamar" && q.papel !== "viga" || !es.lances.length; });
+      prs.filter(function (q) { return q.papel === "patamar"; }).forEach(function (q, i) {
+        var itP = [solPrisma(q, "patamar " + (i + 1))].concat(i ? [] : prs.filter(function (z) { return es.lances.length && z.papel === "viga"; }).map(function (z) { return solPrisma(z, "viga do patamar"); }));
+        var lpN = peca(c.id + ":patamar" + (i + 1), "IFCSLAB", "Patamar " + (i + 1) + " da escada " + c.id, "Patamar", placement(plE, [0, 0, 0]), forma(itP, "SweptSolid"), [E("LANDING")], 0, nv, { parte: c.id, mapa: "patamar" });
+        ligarMaterial(lpN, matE); origemPset(lpN, [["Escada", "IFCIDENTIFIER", c.id]]);
+        var vP = Math.abs(areaS(q.pts.map(function (p) { return [p.x, p.z]; }))) * (q.y1 - q.y0); lpN.volume = r6(vP); volTot += vP; partes.push(lpN.ent);
+      });
+      if (curv.length) {
+        var nd = curv.filter(function (q) { return q.papel === "degrau"; }).length, vC = 0; curv.forEach(function (q) { vC += Math.abs(areaS(q.pts.map(function (p) { return [p.x, p.z]; }))) * (q.y1 - q.y0); });
+        var flC = peca(c.id + ":curvo", "IFCSTAIRFLIGHT", (par.forma === "leque" ? "Degraus em leque" : "Lance curvo") + " da escada " + c.id, nd + " degraus", placement(plE, [0, 0, 0]), forma(curv.map(function (q) { return solPrisma(q, q.papel); }), "SweptSolid"),
+          [String(nd + (es.lances.length ? 0 : 1)), String(nd), R(calc.e), R(calc.p), E(par.forma === "caracol" ? "SPIRAL" : (par.forma === "leque" ? "WINDER" : "CURVED"))], 0, nv, { parte: c.id, mapa: "lance" });
+        ligarMaterial(flC, matE); origemPset(flC, [["Escada", "IFCIDENTIFIER", c.id]]); flC.volume = r6(vC); volTot += vC; partes.push(flC.ent);
+      }
       if (es.patamar) {
         var pp = es.patamar, C = semRepetido(arr(pp.pts).map(function (p) { return [p.x, -p.z]; })), t = num(pp.y1, 0) - num(pp.y0, 0);
         var sol2 = extrudado(perfilPoli(C, null, null, "escada " + c.id + ", patamar"), pos3([0, 0, num(pp.y0, 0) - nv.elevacao]), t);
@@ -1486,7 +1534,7 @@
       ligarMaterial(est, matE);
       /* P1-D: espelhos, pisos, espelho, piso, volume e áreas saem do registro */
       pset(est, "Pset_StairCommon", [["Reference", "IFCIDENTIFIER", tipoRef]]);
-      pset(est, "OrcaPRO_Escada", [["Forma", "IFCLABEL", L2 ? "L" : (U2 ? "U" : "reta")], ["Blondel", "IFCLENGTHMEASURE", calc.blondel], ["RegraCalculo", "IFCLABEL", calc.regra === "blondel" ? "Blondel RA" : "Regras do tipo"]]);
+      pset(est, "OrcaPRO_Escada", [["Forma", "IFCLABEL", FN ? FN[0] : (L2 ? "L" : (U2 ? "U" : "reta"))], ["Blondel", "IFCLENGTHMEASURE", calc.blondel], ["RegraCalculo", "IFCLABEL", calc.regra === "blondel" ? "Blondel RA" : "Regras do tipo"]]);
       ligarCodigos(est, arr(c.servicos).map(function (s) { return s.codigo; })); origemPset(est, [["Modelador", "IFCLABEL", "B2"]]);
       est.volume = r6(volTot); est.partes = partes.length; est.semGeometriaPropria = true;
     }
@@ -1499,12 +1547,18 @@
     function rampaB2(c) {
       var rp = c.rampa, par = rp.par || {}, calc = rp.calc || {};
       var nv = nivelDaPeca(c, num(par.base, c.cy - c.altura / 2)), plR = placement(nv.pl, [0, 0, 0]), U2 = par.forma === "U";
-      var tipoRef = "Rampa " + String(num(calc.inclinacao, 0)).replace(".", ",") + " % " + (U2 ? "em U" : "reta");
-      var ram = peca(c.id, "IFCRAMP", "Rampa " + c.id, tipoRef, plR, null, [E(U2 ? "HALF_TURN_RAMP" : (rp.lances.length === 2 ? "TWO_STRAIGHT_RUN_RAMP" : "STRAIGHT_RUN_RAMP"))], 0, nv, { mapa: "rampa" });
-      var partes = [], volTot = 0, matR = "Concreto armado";
+      var tipoRef = "Rampa " + String(num(calc.inclinacao, 0)).replace(".", ",") + " % " + (U2 ? "em U" : (par.forma === "L" ? "em L" : (par.forma === "curva" ? "em curva" : "reta")));
+      var ram = peca(c.id, "IFCRAMP", "Rampa " + c.id, tipoRef, plR, null, [E(par.forma === "curva" ? "SPIRAL_RAMP" : par.forma === "L" ? (rp.lances.length === 2 ? "QUARTER_TURN_RAMP" : "TWO_QUARTER_TURN_RAMP") : U2 ? "HALF_TURN_RAMP" : (rp.lances.length === 2 ? "TWO_STRAIGHT_RUN_RAMP" : "STRAIGHT_RUN_RAMP"))], 0, nv, { mapa: "rampa" });
+      var partes = [], volTot = 0, matR = par.material === "aco" ? "Aço" : "Concreto armado";
       rp.lances.forEach(function (l, i) {
         var du = [Math.cos(l.ang), 0, Math.sin(l.ang)], dw = [-Math.sin(l.ang), 0, Math.cos(l.ang)], W = num(l.largura, 0);
         var org = W2I([l.x - W / 2 * dw[0], l.y, l.z - W / 2 * dw[2]], nv);
+        if (l.malha) {   /* segmento em curva: brep */
+          var bR = brepFaces(l.malha.map(function (t) { return t.map(function (q) { return W2I(q, nv); }); })); pintar(bR, matR);
+          var fc = peca(c.id + ":seg" + (i + 1), "IFCRAMPFLIGHT", "Segmento " + (i + 1) + " da rampa " + c.id, "Segmento " + (i + 1), placement(plR, [0, 0, 0]), forma([bR], "Brep"), [E("SPIRAL")], 0, nv, { parte: c.id, mapa: "lanceRampa" });
+          ligarMaterial(fc, matR); qto(fc, "Qto_RampFlightBaseQuantities", [["Length", "L", num(calc.comprimentoSegmento, 0)], ["Width", "L", W], ["GrossVolume", "V", l.volume], ["NetVolume", "V", l.volume]]); origemPset(fc, [["Rampa", "IFCIDENTIFIER", c.id]]);
+          fc.volume = l.volume; volTot += l.volume; partes.push(fc.ent); return;
+        }
         var pts = poligonoSimples(arr(l.perfil).map(function (q) { return [q.u, q.y]; })), A = Math.abs(areaS(pts));
         var sol = extrudado(perfilPoli(pts, null, null, "rampa " + c.id + ", segmento " + (i + 1)), pos3(org, cena2ifc(dw), cena2ifc(du)), W);
         pintar(sol, matR);
@@ -1528,7 +1582,7 @@
       w("IFCRELAGGREGATES", [G("rel:rampa:" + c.id), OH, "$", "$", ref(ram.ent), L(partes.map(ref))]);
       ligarMaterial(ram, matR);
       pset(ram, "Pset_RampCommon", [["Reference", "IFCIDENTIFIER", tipoRef]]);
-      pset(ram, "OrcaPRO_Rampa", [["Forma", "IFCLABEL", U2 ? "U" : "reta"], ["Inclinacao", "IFCPOSITIVERATIOMEASURE", num(calc.inclinacao, 0) / 100], ["DesnivelPorSegmento", "IFCLENGTHMEASURE", calc.h], ["Norma", "IFCLABEL", "NBR 9050:2020 (limites a conferir)"]]);
+      pset(ram, "OrcaPRO_Rampa", [["Forma", "IFCLABEL", U2 ? "U" : (par.forma === "L" || par.forma === "curva" ? par.forma : "reta")], ["Inclinacao", "IFCPOSITIVERATIOMEASURE", num(calc.inclinacao, 0) / 100], ["DesnivelPorSegmento", "IFCLENGTHMEASURE", calc.h], ["Norma", "IFCLABEL", "NBR 9050:2020 (limites a conferir)"]]);
       ligarCodigos(ram, arr(c.servicos).map(function (s) { return s.codigo; })); origemPset(ram, [["Modelador", "IFCLABEL", "P9"]]);
       ram.volume = r6(volTot); ram.partes = partes.length; ram.semGeometriaPropria = true;
     }
@@ -1549,6 +1603,12 @@
         var d = norm(sub(b, a)), yr = giroDeAte([1, 0, 0], d, [0, 1, 0]);
         var s = extrudado(retangulo(sc, sc), pos3(W2I(a, nv), cena2ifc(d), cena2ifc(yr)), Ls);
         pintar(s, matG); itens.push(s); vol += sc * sc * Ls;
+      });
+      /* guarda-corpo completo: balaústres, travessa e os suportes do corrimão de parede */
+      arr(g.balaustres).forEach(function (q) { var s = extrudado(circulo(0.00635), pos3(W2I([q.x, q.y, q.z], nv)), alt - 0.10); pintar(s, matG); itens.push(s); vol += Math.PI * 0.00635 * 0.00635 * (alt - 0.10); });
+      arr(g.travessas).map(function (q) { return [q, 0.015]; }).concat(arr(g.guias).map(function (q) { return [q, 0.025, 1]; }), arr(g.suportes).map(function (q) { return [q, 0.007]; })).forEach(function (z) {
+        var a = [z[0].a.x, z[0].a.y, z[0].a.z], b = [z[0].b.x, z[0].b.y, z[0].b.z], Ls = len(sub(b, a)); if (!(Ls > 1e-6)) return; var d = norm(sub(b, a)), yr = giroDeAte([1, 0, 0], d, [0, 1, 0]);
+        var s = extrudado(circulo(z[1]), pos3(W2I(a, nv), cena2ifc(d), cena2ifc(yr)), Ls); pintar(s, matG); itens.push(s); if (!z[2]) vol += Math.PI * z[1] * z[1] * Ls;
       });
       var tipoRef = "Guarda-corpo h = " + String(Math.round(alt * 100)) + " cm";
       var er = peca(c.id, "IFCRAILING", "Guarda-corpo " + c.id, tipoRef, pl, forma(itens, "SweptSolid"), [E("GUARDRAIL")], y0, nv, { mapa: "guarda" });
@@ -1692,6 +1752,8 @@
       /* FAMIMPORT (js/familiamalha.js): a família importada sai na classe da CATEGORIA DO REVIT dela (MAPA_REVIT) */
       var FIM = av.importada || null, kmFim = FIM && MAPA_REVIT[FIM.mapaIfc] ? FIM.mapaIfc : null;
       if (kmFim) entidade = MAPA_REVIT[kmFim].ifc;
+      var SEG = !DSP && !FIM ? classeSeguranca(f.famId, av.valores, x43) : null;   /* INCÊNDIO E ACESSIBILIDADE: alarme, sensor, hidrante, extintor… */
+      if (SEG) entidade = SEG[0];
       var nv = nivelDe(num(f.y, 0)), th = num(f.rotY, 0);
       var base = cena2ifc([f.x, f.y, f.z]); base[2] -= nv.elevacao;
       var pl = placement(nv.pl, base, [0, 0, 1], [Math.cos(th), Math.sin(th), 0]);
@@ -1779,10 +1841,12 @@
       /* FAMIMPORT: classe de instalação/elétrica — o PredefinedType do MAPA_REVIT (ou NOTDEFINED; "ELEMENT" não existe nelas) */
       var preFim = kmFim && !/^(IFCDOOR|IFCWINDOW|IFCCOLUMN|IFCBEAM|IFCBUILDINGELEMENTPROXY)$/.test(entidade) ? (MAPA_REVIT[kmFim].tipo || "NOTDEFINED") : null;
       if (preFim) extra = [E(preFim)];
+      if (SEG) extra = [E(SEG[1])];
       var el = peca(f.id, entidade, nomeFam + (nomeTipo ? " : " + nomeTipo : ""), nomeTipo || nomeFam, pl, forma(itens, temBrep ? "Brep" : "SweptSolid"), extra, num(f.y, 0), nv, DSP ? { mapa: av.mep.peca } : (kmFim ? { mapa: kmFim } : null));
       famIfc[f.id] = { el: el, pl: pl, av: av };   /* P12: as portas dos conectores (abaixo, nas instalações) */
       if (DSP && !el.reg) tipoMEP(entidade, nomeTipo || nomeFam, DSP.pre, el);   /* sem o registro, o tipo sai aqui (o importador olha o IfcXxxType) */
       if (preFim && MAPA_REVIT[kmFim].comTipo && !el.reg) tipoMEP(entidade, nomeTipo || nomeFam, preFim, el);   /* FAMIMPORT: luminária, acessório — com o IfcXxxType (o MAPA_REVIT pede o tipo nessas classes) */
+      if (SEG && !el.reg) tipoMEP(entidade, nomeTipo || nomeFam, SEG[1], el);
       /* FAMIMPORT: TODOS os parâmetros da família importada num Pset com o nome da família */
       if (FIM && arr(FIM.pset).length) pset(el, String(nomeFam).slice(0, 120), FIM.pset);
       var matPrinc = Object.keys(contMat).sort(function (a, b) { return contMat[b] - contMat[a]; })[0];
@@ -1793,9 +1857,9 @@
         pset(el, entidade === "IFCDOOR" ? "Pset_DoorCommon" : "Pset_WindowCommon", [["Reference", "IFCIDENTIFIER", nomeTipo]]);
       } else {
         var psN = { IFCCOLUMN: "Pset_ColumnCommon", IFCBEAM: "Pset_BeamCommon", IFCWALL: "Pset_WallCommon", IFCSLAB: "Pset_SlabCommon", IFCBUILDINGELEMENTPROXY: "Pset_BuildingElementProxyCommon" }[entidade];
-        if (psN || !FIM) pset(el, psN, [["Reference", "IFCIDENTIFIER", nomeTipo]]);   /* FAMIMPORT: classe de instalação importada não tem Pset_…Common aqui */
+        if (psN || !(FIM || SEG)) pset(el, psN, [["Reference", "IFCIDENTIFIER", nomeTipo]]);   /* FAMIMPORT: classe de instalação importada não tem Pset_…Common aqui */
         var qN = { IFCCOLUMN: "Qto_ColumnBaseQuantities", IFCBEAM: "Qto_BeamBaseQuantities", IFCWALL: "Qto_WallBaseQuantities", IFCSLAB: "Qto_SlabBaseQuantities", IFCBUILDINGELEMENTPROXY: "Qto_BuildingElementProxyQuantities" }[entidade];
-        if (qN || !FIM) qto(el, qN, [["GrossVolume", "V", entidade === "IFCBUILDINGELEMENTPROXY" ? NaN : volTot], ["NetVolume", "V", volTot]]);
+        if (qN || !(FIM || SEG)) qto(el, qN, [["GrossVolume", "V", entidade === "IFCBUILDINGELEMENTPROXY" ? NaN : volTot], ["NetVolume", "V", volTot]]);
       }
       /* P1-D: Unidade e Quantidade saem do registro; o código de orçamento é de
          TIPO (vai no tipo) e continua na ocorrência, com o valor do registro */

@@ -1721,6 +1721,7 @@
       out.push({ id: String(c.id), categoria: cat, origem: "caixa", el: c });
       if (cat === "escada" && c.escada) {
         arr(c.escada.lances).forEach(function (l, i) { out.push({ id: c.id + ":lance:" + i, categoria: "lance", origem: "escada", el: c, sub: l, hospedeiro: String(c.id) }); });
+        arr(c.escada.prismas).filter(function (q) { return q.papel === "patamar"; }).forEach(function (q, i) { out.push({ id: c.id + ":patamar:" + i, categoria: "patamar", origem: "escada", el: c, sub: q, hospedeiro: String(c.id) }); });
         if (c.escada.patamar) out.push({ id: c.id + ":patamar", categoria: "patamar", origem: "escada", el: c, sub: c.escada.patamar, hospedeiro: String(c.id) });
       }
     });

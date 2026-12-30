@@ -67,10 +67,11 @@
         ps.push({ id: "b2f:rp:largura", rotulo: "Largura livre", unidade: "m", tipo: "numero", passo: "0.05", valor: r.largura });
         ps.push({ id: "b2f:rp:patamar", rotulo: "Comprimento do patamar", unidade: "m", tipo: "numero", passo: "0.05", valor: r.patamar });
         ps.push({ id: "b2f:rp:espessura", rotulo: "Espessura da laje", unidade: "cm", tipo: "numero", passo: "1", valor: Math.round(r.espessura * 100) });
-        ps.push({ id: "b2f:rp:forma", rotulo: "Forma", tipo: "lista", valor: r.forma, opcoes: [{ id: "reta", rotulo: "Reta (patamares em linha)" }, { id: "U", rotulo: "Em U (vai e volta)" }] });
-        if (r.forma === "U") {
+        ps.push({ id: "b2f:rp:forma", rotulo: "Forma", tipo: "lista", valor: r.forma, opcoes: [{ id: "reta", rotulo: "Reta (patamares em linha)" }, { id: "L", rotulo: "Em L (patamar no canto)" }, { id: "U", rotulo: "Em U (vai e volta)" }, { id: "curva", rotulo: "Em curva (raio de 3 m ou mais)" }] });
+        if (r.forma === "curva") ps.push({ id: "b2f:rp:raio", rotulo: "Raio interno", unidade: "m", tipo: "numero", passo: "0.10", valor: r.raio || 3 });
+        if (r.forma !== "reta") {
           ps.push({ id: "b2f:rp:giro", rotulo: "Volta para a", tipo: "lista", valor: r.giro, opcoes: [{ id: "direita", rotulo: "Direita" }, { id: "esquerda", rotulo: "Esquerda" }] });
-          ps.push({ id: "b2f:rp:vao", rotulo: "Vão entre os segmentos", unidade: "m", tipo: "numero", passo: "0.05", valor: r.vao });
+          if (r.forma === "U") ps.push({ id: "b2f:rp:vao", rotulo: "Vão entre os segmentos", unidade: "m", tipo: "numero", passo: "0.05", valor: r.vao });
         }
         ps.push({ id: "b2f:rp:guarda", rotulo: "Guarda-corpo (corrimão 0,92 e 0,70 m)", tipo: "lista", valor: r.guarda, opcoes: [{ id: "dois", rotulo: "Nos dois lados" }, { id: "um", rotulo: "Só de um lado" }, { id: "nenhum", rotulo: "Nenhum" }] });
         secs.push({ nome: "Rampa", params: ps });
@@ -102,11 +103,11 @@
       if (k === "nivel" && arqUI && arqUI.mudarFerramenta) return arqUI.mudarFerramenta(sub, pid, valor);
       if (k.indexOf("rp:") === 0) {
         var c = k.slice(3), r = cfg.rampa;
-        if (c === "forma") r.forma = valor === "U" ? "U" : "reta";
+        if (c === "forma") r.forma = ["L", "U", "curva"].indexOf(valor) >= 0 ? valor : "reta";
         else if (c === "giro") r.giro = valor === "esquerda" ? "esquerda" : "direita";
         else if (c === "guarda") r.guarda = valor === "um" || valor === "nenhum" ? valor : "dois";
         else if (c === "espessura" && isFinite(num) && num > 0) r.espessura = num / 100;
-        else if (isFinite(num) && num >= 0 && (c === "desnivel" || c === "inclinacao" || c === "largura" || c === "patamar" || c === "vao")) r[c] = num;
+        else if (isFinite(num) && num >= 0 && (c === "desnivel" || c === "inclinacao" || c === "largura" || c === "patamar" || c === "vao" || c === "raio")) r[c] = num;
       } else if (k.indexOf("tr:") === 0) {
         var ct = k.slice(3), t = cfg.trelica;
         if (ct === "tipo") t.tipo = valor === "paralela" ? "paralela" : "tesoura";

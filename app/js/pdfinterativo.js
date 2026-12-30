@@ -950,7 +950,9 @@
       });
       if (r.rodape) { arr(r.rodape.anot).forEach(function (a) { a.pg = nIdx + i; anot.push(a); }); if (r.rodape.aviso && r.rodape.aviso.indexOf("Sem placa") !== 0 && r.rodape.aviso.indexOf("QR indispon") !== 0 && avisos.indexOf(r.rodape.aviso) < 0) avisos.push(r.rodape.aviso); }
       if (comIndice) {   /* "voltar ao índice" na margem de cima da folha */
-        anot.push({ pg: nIdx + i, x: 20, y: 3.2, w: 26, h: 5, tipo: "ir", titulo: "Voltar ao índice de folhas", dest: { pg: 0 } });
+        var gN = it.geo && it.geo.norma && global.FolhaNorma ? it.geo : null;   /* norma nova: o link fica onde o js/folhapdf.js o escreveu, fora dos números da malha */
+        var xIdx = gN ? global.FolhaNorma.vagaTopo(gN, 22) : 20;
+        if (xIdx >= 0) anot.push({ pg: nIdx + i, x: xIdx, y: gN ? 0.6 : 3.2, w: 26, h: 5, tipo: "ir", titulo: "Voltar ao índice de folhas", dest: { pg: 0 } });
       }
     });
     /* notas das nuvens de revisão (o que a nuvem marca) e botões de modo na margem de cada folha */
@@ -966,6 +968,7 @@
       });
       if (modos.length) {
         var bm = botoesModos(modos, 50, 7.4, 2.6, "Camadas:");
+        if (it.geo && it.geo.norma && global.FolhaNorma) { var xCam = global.FolhaNorma.vagaTopo(it.geo, bm.fimX - 50, global.FolhaNorma.vagaTopo(it.geo, 22) + 26); bm = xCam >= 0 ? botoesModos(modos, xCam, 4.2, 2.6, "Camadas:") : { svg: "", anot: [] }; }
         ac = bm.svg; bm.anot.forEach(function (a2) { a2.pg = nIdx + i; anot.push(a2); });
       }
       acrescimos.push(ac);

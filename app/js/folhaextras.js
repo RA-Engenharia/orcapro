@@ -179,6 +179,106 @@
       return true;
     },
 
+    /* ---------------- A FOLHA NAS NORMAS NOVAS (js/folhanorma.js): miniatura com as dobras, tipo de folha, o que vai na margem, assinatura e QR */
+    normaParams: function (U, a, id) {
+      var F = global.FolhaNorma, d = F.dados(), n = a.geo.norma, self = this, p = [];
+      if (a.folha.imagemInteira) return [{ id: "nota", rotulo: "Folha gerada do modelo", valor: "o quadro e o carimbo são os do próprio desenho", leitura: true }];
+      if (!n) return [
+        { id: "atual", rotulo: "Padrão desta obra", valor: "Anterior (margens e carimbo de antes)", leitura: true },
+        { id: "atualizar", rotulo: "NBR 16752 e 16861", tipo: "botao", rotuloBotao: "Atualizar para a norma nova", fn: function () { self.atualizarNorma(U, id); } }];
+      var cf = F.conferir(a.geo), ruim = cf.itens.filter(function (i) { return !i.ok; }), ass = d.tipos[n.tipo].assinatura, emp = U.empresaDados();
+      p.push({ tipo: "desenho", html: F.miniatura(a.geo) + '<div data-fn-conferencia="' + (cf.ok ? "ok" : "ruim") + '" style="font-size:11.5px;padding:3px 2px' + (cf.ok ? "" : ";color:#b3261e;font-weight:600") + '">' + esc(cf.ok ? "Conferido: painéis fecham com o papel e a dobra não corta o carimbo." : ruim.map(function (i) { return i.texto; }).join(". ")) + "</div>" });
+      var naoCoube = this._cortadosDoCarimbo(U, a); if (naoCoube) p.push({ id: "cortados", rotulo: "Não coube no carimbo", valor: naoCoube, leitura: true, dica: "O texto saiu cortado com reticências. Encurte para ele aparecer inteiro." });
+      var emCima = this._letrasEmCima(U, a); if (emCima) p.push({ id: "letras", rotulo: "Texto em cima de texto", valor: emCima, leitura: true, dica: "Nesta escala não achei lugar livre para todos os nomes. Arraste um deles na vista, ou use uma escala maior." });
+      p.push({ id: "dobrada", rotulo: "Folha dobrada", tipo: "botao", rotuloBotao: "Ver dobrada", fn: function () { self.verDobrada(U, id); } });
+      p.push({ id: "n:tipo", rotulo: "Tipo de folha", tipo: "lista", valor: n.tipo, opcoes: d.ordemTipos.map(function (k) { return { id: k, rotulo: d.tipos[k].nome }; }) });
+      var PF = global.Desenho2D && global.Desenho2D.PAREDES_FOLHA; if (PF) p.push({ id: "n:parede", rotulo: "Parede cortada", tipo: "lista", valor: n.parede || "cinza", opcoes: Object.keys(PF).map(function (k) { return { id: k, rotulo: PF[k].rotulo }; }) });
+      p.push({ id: "n:dobra", rotulo: "Marcas de dobra", tipo: "sim-nao", valor: n.dobra });
+      if (n.dobra) {
+        p.push({ id: "n:perfil", rotulo: "Perfil de dobra", tipo: "lista", valor: n.perfil, opcoes: ["B", "A"].map(function (k) { return { id: k, rotulo: d.dobra.perfis[k].nome }; }) });
+        p.push({ id: "n:guia", rotulo: "Guia completa (só na tela)", tipo: "sim-nao", valor: n.guia === true });
+      }
+      [["centro", "Marcas de centro"], ["malha", "Malha (letras e números)"], ["corte", "Marcas de corte"], ["escala", "Escala de 100 mm"]].forEach(function (q) { p.push({ id: "n:" + q[0], rotulo: q[1], tipo: "sim-nao", valor: n[q[0]] }); });
+      if (ass === "bloqueada") p.push({ id: "assinatura", rotulo: "Assinatura NativBIM", valor: "Bloqueada neste tipo de folha", leitura: true, dica: d.tipos[n.tipo].motivo });
+      else p.push({ id: "n:assinatura", rotulo: "Assinatura NativBIM", tipo: "sim-nao", valor: F.assinaturaLigada(n, F.marcaPropria()) });
+      if (d.tipos[n.tipo].qr) {
+        p.push({ id: "n:qr", rotulo: "QR code", tipo: "lista", valor: n.qr.destino, opcoes: [{ id: "", rotulo: "Sem QR code" }].concat(Object.keys(d.qr.destinos).map(function (k) { return { id: k, rotulo: d.qr.destinos[k] }; })) });
+        if (n.qr.destino && !F.endereco(n, emp)) p.push({ id: "qrvazio", rotulo: "", valor: n.qr.destino === "modelo3d" ? "Sem o endereço do modelo 3D: não imprime" : "Campo vazio em Empresa: não imprime", leitura: true });
+      } else p.push({ id: "qrnao", rotulo: "QR code", valor: "Não vai neste tipo de folha", leitura: true });
+      p.push({ id: "voltar", rotulo: "Padrão anterior", tipo: "botao", rotuloBotao: "Voltar ao padrão anterior", fn: function () { self._gravarNorma(U, id, function (m) { m.ativa = false; }, "Folhas no padrão anterior. As escolhas da norma nova ficam guardadas."); } });
+      return p;
+    },
+    /* os campos que o carimbo teve de cortar para não baixar a letra de 2,5 mm: sem este aviso a pessoa só via no papel */
+    _cortadosDoCarimbo: function (U, a) {
+      if (!a.pr.carimbo || a.pr.carimbo.modelo !== "RA") return "";
+      var nl = arr(a.pr.carimbo.logos).length; try { if (!nl && global.Empresa && global.Empresa.logo && global.Empresa.logo()) nl = 1; } catch (e) {}
+      var N = { obra: "Obra", proprietario: "Proprietário", contratante: "Contratante", local: "Local", conteudo: "Conteúdo", codigo: "Código", data: "Data", escala: "Escala", folha: "Folha", empresa: "Nome da empresa", cnpj: "CNPJ", endereco: "Endereço da empresa", contato: "Contato da empresa", rt: "Responsável técnico", "rt-registro": "Registro", aviso: "Aviso de propriedade", livre: "Disciplina, fase ou ART" }, v = {};
+      arr(P().carimboRA(a.pr, a.folha, U.projeto(), U.empresaDados(), a.geo, { logos: nl }).cortados).forEach(function (c) { v[N[c] || (/^rev/.test(c) ? "Revisões" : c)] = 1; });
+      return Object.keys(v).join(", ");
+    },
+    /* os rótulos que a letra de 2,5 mm deixou um em cima do outro, por vista (js/folhaletra.js `restou`, medido no desenho pronto) */
+    _letrasEmCima: function (U, a) {
+      var v = []; arr(a.folha.blocos).forEach(function (b) {
+        if (!b || b.tipo !== "viewport") return;
+        var dz = null; try { dz = U.desenhoVp(b); } catch (e) {}
+        var L = arr(dz && dz.letraRestou); if (!L.length) return;
+        v.push((b.tituloVista || b.vistaId) + ": " + L.slice(0, 3).map(function (q) { return q[0] + " e " + q[1]; }).join("; ") + (L.length > 3 ? " e mais " + (L.length - 3) : ""));
+      });
+      return v.join(". ");
+    },
+    /* grava o campo `norma` do conjunto (um passo do Ctrl+Z) e repinta */
+    _gravarNorma: function (U, id, mexe, recado) {
+      var a = U.achar(id); if (!a) return false;
+      var pr = P().normalizar(a.reg), n = pr.norma; if (!n) return false;
+      mexe(n); pr.norma = global.FolhaNorma.normalizar(n);
+      pr.id = a.reg.id; pr.obraId = a.reg.obraId; pr.criadoEm = a.reg.criadoEm;
+      if (!U.salvarRegistro(pr)) return false;
+      U.normaMudou(); U._pintarProps();
+      var cf = P().conferir(pr);
+      if (!cf.ok) aviso(cf.fora.length + " vista(s) ficaram fora da área de desenho: arraste para dentro."); else if (recado) aviso(recado, "ok");
+      return true;
+    },
+    mudarNorma: function (U, id, campo, valor) {
+      var self = this, F = global.FolhaNorma, sim = valor === true || valor === "true";
+      if (campo === "qr" && valor === "modelo3d") {   /* o endereço é o da placa publicada da obra: sem placa no ar não há o que abrir */
+        status("Procurando o modelo 3D publicado desta obra…");
+        return Promise.resolve(U._portalPublicado ? U._portalPublicado() : null).then(null, function () { return null; }).then(function (r) {
+          var u = r && (r.urlPv || r.urlQr || r.url);
+          if (!u) { aviso("O modelo 3D desta obra ainda não está publicado. Publique a placa da obra e escolha de novo."); U._pintarProps(); return false; }
+          return self._gravarNorma(U, id, function (n) { n.qr = { destino: "modelo3d", url: u }; });
+        });
+      }
+      return this._gravarNorma(U, id, function (n) {
+        if (campo === "tipo" || campo === "perfil" || campo === "parede") n[campo] = valor;
+        else if (campo === "qr") n.qr = { destino: valor };
+        else if (campo === "guia" || campo === "assinatura" || F.LIGA.indexOf(campo) >= 0) n[campo] = sim;
+      });
+    },
+    /* o conjunto inteiro para a norma nova: diz antes o que muda e o que não cabe; Ctrl+Z volta tudo de uma vez */
+    atualizarNorma: function (U, id) {
+      var a = U.achar(id); if (!a) return false;
+      var r = global.FolhaNorma.atualizar(a.reg); if (!r.mudou) return false;
+      var L = r.fora.slice(0, 8).map(function (x) { return "<li>Folha " + esc(x.folha) + ": " + esc(x.titulo) + "</li>"; }).join("");
+      var h = '<p style="margin:0 0 6px">Todas as folhas montadas deste conjunto passam a ter margem de 20 mm à esquerda e 10 nas outras, carimbo de 180 mm, marcas de dobra e malha. As vistas ficam no lugar; só a que passaria da borda é puxada para dentro. Letra menor que 2,5 mm sobe para 2,5: em vista muito cheia, os textos podem se encostar.</p>' +
+        (L ? '<p style="margin:0 0 4px"><b>Não cabem na área nova e ficam presas no canto:</b></p><ul style="margin:0 0 6px">' + L + (r.fora.length > 8 ? "<li>e mais " + (r.fora.length - 8) + "</li>" : "") + "</ul>" : "") + '<p class="muted" style="font-size:12px;margin:0">Ctrl+Z desfaz tudo de uma vez.</p>';
+      return modal("Atualizar para a norma nova", h, [cancelar(), { texto: "Atualizar", classe: "primary", onClick: function () {
+        fechar(); var a2 = U.achar(id), q = a2 && global.FolhaNorma.atualizar(a2.reg); if (!q || !q.mudou) return;
+        q.pr.id = a2.reg.id; q.pr.obraId = a2.reg.obraId; q.pr.criadoEm = a2.reg.criadoEm;
+        if (!U.salvarRegistro(q.pr)) return;
+        U.normaMudou(); U._pintarProps(); aviso("Folhas na norma nova. Ctrl+Z desfaz.", "ok");
+      } }]);
+    },
+    /* a folha aberta com os painéis e a face A4 depois de dobrada, recortada do desenho de verdade */
+    verDobrada: function (U, id) {
+      var a = U.achar(id), F = global.FolhaNorma; if (!a || !a.geo.norma) return false;
+      var r = this._svgDaFolha(U, a), miolo = txt(r.svg).replace(/^<svg\b[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/data-im="([^"]+)"/g, function (all, ch) { var u = r.imagens && r.imagens[ch]; return u ? 'href="' + esc(u) + '"' : all; });
+      var cf = F.conferir(a.geo), n = a.geo.norma;
+      var h = '<div data-fn-dobrada="1" style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1 1 300px"><b>Aberta</b>' + F.miniatura(a.geo) + '<ul style="margin:8px 0 0;padding-left:18px;font-size:12.5px">' +
+        cf.itens.map(function (i) { return '<li style="' + (i.ok ? "" : "color:#b3261e;font-weight:600") + '">' + esc(i.texto) + "</li>"; }).join("") + '</ul><p class="muted" style="font-size:12px;margin:8px 0 0">Primeiro as dobras verticais, da direita para a esquerda; depois as horizontais. Perfil: ' + esc(F.dados().dobra.perfis[n.perfil].nome) + '.</p></div>' +
+        '<div style="flex:1 1 260px"><b>Dobrada</b>' + F.svgDobrada(a.geo.papel, n.perfil, miolo, "fnd") + "</div></div>";
+      return modal("Folha dobrada", h, [{ texto: "Fechar", classe: "primary", onClick: fechar }]);
+    },
+
     /* ---------------- a folha em PNG */
     /* a mesma origem do PDF: a folha do hidro já é um SVG (com o ajuste da pessoa); as outras saem do FolhaPdf */
     _svgDaFolha: function (U, a) {

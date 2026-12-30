@@ -109,9 +109,20 @@
     if (!(areaLote > 0)) avisos.push("Sem a divisa do lote (op divisa do terreno) nem a área do terreno: as taxas e os recuos não são calculados. Informe o contorno do lote.");
 
     function st(s) { return function (x) { return x.status === s; }; }
+    /* ⚠ O MURO QUE NINGUÉM CHAMOU DE MURO: feito com a ferramenta de parede, em cima da divisa, ele entrava como edificação e o quadro de recuos saía "0,00" nos dois lados de uma casa
+       afastada 1,20 m (29/12/2026). Só é muro a parede baixa, inteira ao longo de UM lado do lote e sem cômodo encostado; a casa construída NA divisa tem cômodo encostado e segue com recuo zero */
+    var murosDivisa = {};
+    if (lote && arr(d.ambientes).length) arr(d.paredes).forEach(function (w) {
+      if (w.muro || !(num(w.altura, 0) > 0 && num(w.altura, 0) <= 3) || num(w.pav, 0) !== 0 || arr(w.pts).length < 3) return;
+      var naDivisa = lote.some(function (a, i) { var b = lote[(i + 1) % lote.length]; return w.pts.every(function (p) { return distPontoSeg(p, a, b) <= 0.35; }); });
+      if (!naDivisa) return;
+      if (arr(d.ambientes).some(function (a) { return arr(a.pts).length > 2 && !ambPerm(a) && w.pts.some(function (p, i) { return G.distPolSeg(a.pts, p, w.pts[(i + 1) % w.pts.length]) < 0.3; }); })) return;
+      murosDivisa[w.id] = 1;
+    });
+    function distPontoSeg(p, a, b) { var dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2)) : 0; return Math.sqrt(Math.pow(p[0] - a[0] - t * dx, 2) + Math.pow(p[1] - a[1] - t * dz, 2)); }
     function pegadas(filtro, comLajeTodas) {
       var L = [];
-      arr(d.paredes).filter(function (w) { return !w.muro; }).filter(filtro).forEach(function (w) { L.push({ pts: w.pts, pav: w.pav }); });
+      arr(d.paredes).filter(function (w) { return !w.muro && !murosDivisa[w.id]; }).filter(filtro).forEach(function (w) { L.push({ pts: w.pts, pav: w.pav }); });
       arr(d.pilares).filter(filtro).forEach(function (w) { L.push({ pts: w.pts, pav: w.pav }); });
       arr(d.lajes).filter(filtro).forEach(function (l) { if (l.piso || comLajeTodas) L.push({ pts: l.pts, pav: l.pav }); });
       arr(d.ambientes).filter(filtro).filter(function (a) { return !ambPerm(a); }).forEach(function (a) { L.push({ pts: a.pts, pav: a.pav }); });
@@ -182,7 +193,7 @@
 
     var out = { ok: true, terreno: { area: areaLote != null ? r2(areaLote) : null, fonte: fonte, contorno: lote }, areas: areas, porPavimento: porPavimento,
       projecao: { existente: r2(aProjE), antes: r2(aProjA), depois: r2(aProjF), foraDoLote: r2(fora) }, permeavel: { area: r2(permArea), regioes: permReg },
-      limites: lim, avisos: avisos, ocupacaoPct: null, permeavelPct: null, aproveitamento: null, antes: { ocupacaoPct: null, aproveitamento: null }, recuos: [], verificacao: [] };
+      limites: lim, avisos: avisos, ocupacaoPct: null, permeavelPct: null, aproveitamento: null, antes: { ocupacaoPct: null, aproveitamento: null }, recuos: [], verificacao: [], murosDivisa: Object.keys(murosDivisa) };
     if (areaLote > 0) {
       out.ocupacaoPct = r2(aProjF / areaLote * 100); out.permeavelPct = r2(permArea / areaLote * 100); out.aproveitamento = r2(aTo.total / areaLote);
       out.antes = { ocupacaoPct: r2(aProjA / areaLote * 100), aproveitamento: r2((aEx.total + aDe.total) / areaLote) };

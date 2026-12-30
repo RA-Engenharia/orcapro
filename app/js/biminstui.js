@@ -3682,9 +3682,21 @@
     _matRegistro: function (THREE, material, sistema, papel) { return this._matPeca(THREE, material, sistema, papel, null, true); },
     alternarModoCor: function (modo) {
       this.modoCor = modo === "sistema" ? "sistema" : "material";
-      try { var b = B(); if (b && b.editarReconstruir) b.editarReconstruir(); } catch (e) {}
+      /* ⚠ LISO (29/12/2026): entrar e sair das abas Hidrossanitário e Elétrica troca a cor dos tubos, e isso refazia o MODELO INTEIRO (paredes, vãos, louças, todas as
+         plantas abertas: 0,9 a 1,3 s por clique na aba). Só as instalações mudam de cor: refaz só elas, pelo caminho do nível de detalhe. O caminho inteiro fica de reserva. */
+      var b = B(), r = null;
+      try { r = b && b.instNivelRefazer && this._previaHidro() ? b.instNivelRefazer() : null; } catch (e) { r = null; }
+      if (r && r.ok) this._corNasPlantas(); else try { if (b && b.editarReconstruir) b.editarReconstruir(); } catch (e2) {}
       status(this.modoCor === "sistema" ? "Cores por sistema do padrão de apresentação (água fria azul, esgoto verde…): modo de vista." : "Cores do material (como a peça é na obra).");
       return this.modoCor;
+    },
+    /* a cor do 3D só chega à planta que mostra a FOTO das instalações (nível Alto): só essas se refazem; a escondida fica marcada e se refaz ao aparecer */
+    _corNasPlantas: function () {
+      var P = global.Bim2D, C = P && P._cache; if (!C) return;
+      Object.keys(C).forEach(function (k) {
+        var c = C[k], d = c && c.dados; if (!d || !(d.instImagens && d.instImagens.length)) return;
+        try { if (c.el && P.visivel && P.visivel(k)) P.atualizar(k); else if (P.sujar) P.sujar(k); else c.sujo = true; } catch (e) {}
+      });
     },
     /* NÍVEL DE DETALHE: o material da LINHA ÚNICA — a cor do sistema, chapada (brilho próprio alto: a linha lê igual
        de qualquer lado, como o traço da prancha) */

@@ -14389,6 +14389,8 @@ try { if (window.BimApresentacaoUI) BimApresentacaoUI.registrar(reg, self); } ca
 try { if (window.BimInstUI && BimInstUI.registrarP12) BimInstUI.registrarP12(reg, self); } catch (eP12) {}
 try { if (window.EleAutoUI) EleAutoUI.registrar(reg, self); } catch (eEle) {}
 try { if (window.IncAcsUI) IncAcsUI.registrar(reg, self); } catch (eInc) {}
+try { if (window.ProjLegalUI) ProjLegalUI.registrar(reg); } catch (ePl) {}
+try { if (window.ExaustUI) ExaustUI.registrar(reg, self); } catch (eExa) {}
 try { if (window.ConcUI) ConcUI.registrar(reg, self); } catch (eConc) {}
 try { if (window.FundUI) FundUI.registrar(reg, self); } catch (eFund) {}
 try { if (window.BimArmadura3D) BimArmadura3D.registrar(reg); } catch (eArm) {}
@@ -19492,11 +19494,12 @@ if (!ids.length) { UI.toast("Marque ao menos um ponto de vista.", "aviso"); retu
 var sel = vistas.filter(function (v) { return ids.indexOf(v.id) >= 0; });
 var d = Empresa.dados ? Empresa.dados() : {};
 var obraNome = ""; try { var o = Store.obter(eid(), "obras", self._bimSel); obraNome = (o && o.nome) || ""; } catch (e) {}
-var pr = Prancha.deVistas({ nome: document.getElementById("pr-nome").value || "Pranchas", formato: document.getElementById("pr-form").value,
+var prNorma = window.FolhaNorma ? FolhaNorma.paraConjuntoNovo(self._prRegs ? self._prRegs() : []) : null, prFmt1 = document.getElementById("pr-form").value, prOri = prNorma && prFmt1 === "A4" ? "retrato" : undefined;
+var pr = Prancha.deVistas({ norma: prNorma, orientacao: prOri, nome: document.getElementById("pr-nome").value || "Pranchas", formato: document.getElementById("pr-form").value,
 porFolha: +document.getElementById("pr-por").value || 4, vistas: sel,
 carimbo: { empresa: d.nome || "", responsavel: d.responsavel || "", registro: d.crea ? "CREA " + d.crea : "", obra: obraNome, data: new Date().toLocaleDateString("pt-BR") } });
 if (prTpl && prTpl.coluna && prTpl.coluna.length && !(pr.coluna || []).length) pr.coluna = JSON.parse(JSON.stringify(prTpl.coluna));
-if (prTpl && prTpl.carimbo && prTpl.carimbo.modelo === "RA") { pr.carimbo.modelo = "RA"; pr = Prancha.deVistas({ nome: pr.nome, formato: pr.formato, porFolha: +document.getElementById("pr-por").value || 4, vistas: sel, carimbo: pr.carimbo, coluna: pr.coluna }); }
+if (prNorma || (prTpl && prTpl.carimbo && prTpl.carimbo.modelo === "RA")) { pr.carimbo.modelo = "RA"; pr = Prancha.deVistas({ norma: prNorma, orientacao: prOri, nome: pr.nome, formato: pr.formato, porFolha: +document.getElementById("pr-por").value || 4, vistas: sel, carimbo: pr.carimbo, coluna: pr.coluna }); }
 pr.obraId = String(self._bimSel); pr.criadoEm = new Date().toISOString();
 if (!pr.id) delete pr.id;
 if (!Store.salvar(eid(), "bim_pranchas", pr)) { UI.toast("Não consegui salvar a prancha.", "erro"); return; }
@@ -93796,5 +93799,5 @@ document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revo
 })(typeof window !== "undefined" ? window : this);
 } catch (e) { setTimeout(function () { throw e; }); }
 /* ==== lista dos pacotes dos grupos sob demanda (js/carregar.js) ==== */
-try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=3a8236f4d5"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2fcbec7f1c","modulo":true},{"src":"js/bim-pacote.js?v=5ab44bcf6a","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=699f7a6685"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=48ce1632e6"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=15e4186eb2"}]}; } catch (e) { setTimeout(function () { throw e; }); }
+try { if (window.Carregar) Carregar.pacotes = {"bim":[{"src":"js/pacotes/bim.js?v=86d03b8105"},{"src":"js/infarvoresmodelo-pacote.js?v=0a0cca00eb","modulo":true},{"src":"js/infarvorestex-pacote.js?v=397b1012df","modulo":true},{"src":"js/nativ3d-pacote.js?v=2fcbec7f1c","modulo":true},{"src":"js/bim-pacote.js?v=3f2752f65f","modulo":true},{"src":"js/metalcalcvista-pacote.js?v=122abc30d5","modulo":true}],"hidro":[{"src":"js/pacotes/hidro.js?v=225ffe1a50"}],"hidficha":[{"src":"js/pacotes/hidficha.js?v=48ce1632e6"}],"pesocarga":[{"src":"js/pacotes/pesocarga.js?v=15e4186eb2"}]}; } catch (e) { setTimeout(function () { throw e; }); }
 //# sourceMappingURL=nucleo-2.js.map

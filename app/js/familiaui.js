@@ -27,6 +27,7 @@
     } catch (e) { toast("Não consegui gerar o arquivo: " + e.message, "erro"); return false; }
   }
 
+  var ATALHOS = [["acs", "Só acessíveis", /^acs-/], ["inc", "Só incêndio", /^inc-/]];
   var FamiliaUI = {
     _ctx: null, _el: null, _modo: "biblioteca", _edit: null, _busca: "", _tiposSel: {},
 
@@ -115,8 +116,10 @@
       if (falta.length) c.tipos = c.tipos.concat(JSON.parse(JSON.stringify(falta)));
       return c;
     },
-    _esquecerIndice: function () { this._ixTarefa = null; },
-    _sincronizarVisor: function () { try { if (global.BIM && BIM.familiasDefinir) BIM.familiasDefinir(this.biblioteca({ registro: true })); } catch (e) {} },
+    _esquecerIndice: function () { this._ixTarefa = null; this._esquecerPaleta(); },
+    /* a paleta de Propriedades guarda a conta do modelo enquanto o estado é o mesmo (js/bimpropsui.js contextoTela): família gravada, trocada ou excluída muda a conta */
+    _esquecerPaleta: function () { try { if (global.BimPropsUI && global.BimPropsUI.esquecerContexto) global.BimPropsUI.esquecerContexto(); } catch (e) {} },
+    _sincronizarVisor: function () { this._esquecerPaleta(); try { if (global.BIM && BIM.familiasDefinir) BIM.familiasDefinir(this.biblioteca({ registro: true })); } catch (e) {} },
 
     montar: function (el) { this._el = el; this.render(); },
     render: function () {
@@ -150,6 +153,8 @@
         '<input class="fe-busca" data-fe="busca" placeholder="Buscar família" value="' + esc(this._busca) + '"></div>' +
         (HBf ? HBf.htmlControles(filtro, contF, memorial) : "") +
         (this._filtroId ? '<p class="fe-ajuda" data-fe-filtro="' + esc(this._filtroRotulo || "") + '">Filtro: <b>' + esc(this._filtroRotulo || "") + '</b> <button class="btn sm ghost" data-fe="limpar-filtro">Mostrar todas as famílias</button></p>' : "") +
+        /* SÓ ACESSÍVEIS / SÓ INCÊNDIO (29/12/2026): as peças da NBR 9050 e do Bombeiro num clique; o mesmo filtro por id que a fita da Elétrica usa */
+        '<p class="fe-ajuda">' + ATALHOS.map(function (a) { var on = self._filtroRotulo === a[1]; return '<button class="btn sm' + (on ? " primary" : " ghost") + '" data-fe="atalho" data-atalho="' + a[0] + '" aria-pressed="' + on + '">' + a[1] + "</button>"; }).join(" ") + "</p>" +
         '<p class="fe-ajuda">Escolha o tipo e clique <b>Colocar</b>; depois clique no modelo. Porta e janela vão numa parede criada aqui e abrem o vão.</p>';
       var grupos = {}, ocultas = 0;
       L.forEach(function (f) {
@@ -262,6 +267,7 @@
         var b = e.target.closest ? e.target.closest("[data-fe]") : null; if (!b) return;
         var k = b.getAttribute("data-fe"), card = b.closest(".fe-card"), id = card ? card.getAttribute("data-fam") : null, f = id ? self.obter(id) : null;
         if (k === "limpar-filtro") { self._filtroId = null; self._filtroRotulo = ""; self.render(); }
+        else if (k === "atalho") { var at = ATALHOS.filter(function (a) { return a[0] === b.getAttribute("data-atalho"); })[0], lig = self._filtroRotulo === at[1]; self._filtroId = lig ? null : at[2]; self._filtroRotulo = lig ? "" : at[1]; self.render(); }
         else if (k === "nova") { self.editar(F().nova("Família nova", "generico"), true); }
         else if (k === "colocar" && f) { self.colocar(f, self._tiposSel[f.id] || ((f.tipos || [])[0] || {}).id); }
         else if ((k === "ficha" || k === "mini") && f && !(f.geometria === "malha" && f.importada)) { self.abrirFicha(f); }

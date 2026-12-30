@@ -232,11 +232,14 @@
     return fam({
       id: "ra-porta-corta-fogo" + (d2 ? "-2f" : ""), nome: "Porta corta-fogo" + (d2 ? " 2 folhas" : ""), categoria: "porta",
       descricao: (d2 ? "Porta corta-fogo de duas folhas" : "Porta corta-fogo de uma folha") + " de aço pintado, com batente de chapa. Tem tipos com barra antipânico do lado de quem empurra. Abre o vão na parede.",
-      parametros: [dim("Largura", d2 ? 1.60 : 0.90, "Largura livre"), dim("Altura", 2.10), dim("Espessura_folha", 0.05), dim("Batente", 0.05), P("Barra_antipanico", "simnao", "tipo", d2, "Construção", "Barra antipânico do lado de quem empurra a folha"), parede()].concat(lado(false), d2 ? [] : mao(),
+      parametros: [dim("Largura", d2 ? 1.60 : 0.90, "Largura livre"), dim("Altura", 2.10), dim("Espessura_folha", 0.05), dim("Batente", 0.05), P("Barra_antipanico", "simnao", "tipo", d2, "Construção", "Barra antipânico do lado de quem empurra a folha"), P("Tempo_fogo", "texto", "tipo", "", "Construção", "Classe de resistência ao fogo: P-60, P-90 ou P-120 (do projeto de incêndio; vazio = não definida)"), parede()].concat(lado(false), d2 ? [] : mao(),
         [mat("Material_folha", "Aço pintado cinza"), mat("Material_batente", "Aço pintado cinza"), F("Area_vao", "area", "tipo", "(Largura + 2*Batente) * (Altura + Batente)", "Quantidades")],
-        fonte("Porta corta-fogo de 5 cm: SINAPI 06/2026 (" + (d2 ? "106141, 160 × 210, com barra antipânico" : "106139 e 106140, 80 × 210, sem e com barra antipânico; 90838, 90 × 210") + "). Classe de resistência ao fogo (P-60, P-90…): é do projeto de incêndio, não está nesta família. Batente e ferragens: prática de modelagem (C)."), estado()),
+        fonte("Porta corta-fogo de 5 cm: SINAPI 06/2026 (" + (d2 ? "106141, 160 × 210, com barra antipânico" : "106139 e 106140, 80 × 210, sem e com barra antipânico; 90838, 90 × 210") + "). Classe de resistência ao fogo (P-60, P-90, P-120): escolha no tipo; é do projeto de incêndio. Batente e ferragens: prática de modelagem (C)."), estado()),
       tipos: d2 ? [tam("k160", 1.60, 2.10), tam("k180", 1.80, 2.10)].map(function (t) { t.nome += " com barra antipânico"; return t; })
-                : [tam("k80", 0.80, 2.10), tam("k90", 0.90, 2.10), tam("k80b", 0.80, 2.10, { Barra_antipanico: true }), tam("k90b", 0.90, 2.10, { Barra_antipanico: true })].map(function (t) { if (t.valores.Barra_antipanico) t.nome += " com barra antipânico"; return t; }),
+                : [tam("k80", 0.80, 2.10), tam("k90", 0.90, 2.10), tam("k80b", 0.80, 2.10, { Barra_antipanico: true }), tam("k90b", 0.90, 2.10, { Barra_antipanico: true }),
+                   /* Fase 3 das folhas nas normas (29/12/2026): a planta do Bombeiro (IT 03, Anexo D.14) tem um símbolo por classe */
+                   tam("p60-90", 0.90, 2.10, { Tempo_fogo: "P-60" }), tam("p90-90", 0.90, 2.10, { Tempo_fogo: "P-90" }), tam("p120-90", 0.90, 2.10, { Tempo_fogo: "P-120" }), tam("p60-90b", 0.90, 2.10, { Tempo_fogo: "P-60", Barra_antipanico: true }), tam("p90-90b", 0.90, 2.10, { Tempo_fogo: "P-90", Barra_antipanico: true })
+                  ].map(function (t) { if (t.valores.Tempo_fogo) t.nome = t.valores.Tempo_fogo + " " + t.nome; if (t.valores.Barra_antipanico) t.nome += " com barra antipânico"; return t; }),
       abertura: { largura: "Largura + 2*Batente", altura: "Altura + Batente", peitoril: "0" }, solidos: s, partesMoveis: partes,
       quantitativo: qto("un", "Porta corta-fogo" + (d2 ? ", 2 folhas" : ", 1 folha"))
     });

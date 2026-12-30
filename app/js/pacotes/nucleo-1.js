@@ -18,7 +18,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.668",
+versao: "1.2.669",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
@@ -769,6 +769,74 @@ return API;
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Produto;
 } catch (e) { setTimeout(function () { throw e; }); }
+/* ==== js/marcascss.js ==== */
+try {
+(function (global) {
+"use strict";
+var REGRAS = [
+{ attr: "data-mk-cena", alvo: ".app", tem: ".ov-cena" },
+{ attr: "data-mk-compra", alvo: "table.tbl", tem: '[data-gacao="doc-compra"]' },
+{ attr: "data-mk-compra", alvo: "td", tem: 'td > [data-gacao="doc-compra"]' },
+{ attr: "data-mk-obra", alvo: ".tela-head", tem: '[data-gacao="bim-troca-obra"]' },
+{ attr: "data-mk-delim", alvo: ".rv-palco", tem: '.bim-tela-delim[data-ativa="1"], .bim-grade[data-quadros] > .bim-tela-delim' },
+{ attr: "data-mk-ferr", alvo: ".rv-palco", tem: ".d2-vista-tela[data-a7-ferr]" },
+{ attr: "data-mk-sub", alvo: ".bim-revit", tem: '.bbo[data-bbo-sub]:not([data-bbo-sub=""])' },
+{ attr: "data-mk-selo", alvo: "body", tem: '.bim-revit:not([data-rv-foco="1"]) .rv-status .selo-versao' },
+{ attr: "data-mk-selotopo", alvo: "body", tem: "#topbar .selo-versao" }
+];
+var GATILHO = '.bim-revit,.app,.ov-cena,.selo-versao,.bbo,.d2-vista-tela,.bim-tela-delim,.bim-grade,[data-gacao="doc-compra"],[data-gacao="bim-troca-obra"]';
+var ATRIBUTOS = ["class", "data-rv-tema", "data-rv-foco", "data-ativa", "data-quadros", "data-a7-ferr", "data-bbo-sub"];
+function por(el, nome, v) {
+if (!el) return;
+if (v == null || v === "") { if (el.hasAttribute(nome)) el.removeAttribute(nome); }
+else if (el.getAttribute(nome) !== v) el.setAttribute(nome, v);
+}
+function estadoBim(doc) {
+var r = { bim: "", app: "", escuro: "" }, L = doc.querySelectorAll(".bim-revit"), i, e, t;
+for (i = 0; i < L.length; i++) {
+e = L[i]; t = e.getAttribute("data-rv-tema") === "escuro" ? "escuro" : "claro";
+if (t === "escuro") r.escuro = "1";
+if (!e.classList.contains("bim-pele-revit") && r.bim !== "escuro") r.bim = t;
+}
+if (r.bim && doc.body && doc.body.classList.contains("bim-app")) r.app = r.bim;
+return r;
+}
+function avaliar(doc) {
+var raiz = doc && doc.documentElement; if (!raiz) return;
+var b = estadoBim(doc), i, j, R, A, T, novos;
+por(raiz, "data-mk-bim", b.bim); por(raiz, "data-mk-app", b.app); por(raiz, "data-mk-esc", b.escuro);
+for (i = 0; i < REGRAS.length; i++) {
+R = REGRAS[i]; T = doc.querySelectorAll(R.tem); novos = [];
+for (j = 0; j < T.length; j++) { A = T[j].parentNode && T[j].parentNode.closest ? T[j].parentNode.closest(R.alvo) : null; if (A && novos.indexOf(A) < 0) novos.push(A); }
+A = doc.querySelectorAll(R.alvo + "[" + R.attr + "]");
+for (j = 0; j < A.length; j++) if (novos.indexOf(A[j]) < 0) A[j].removeAttribute(R.attr);
+for (j = 0; j < novos.length; j++) por(novos[j], R.attr, "1");
+}
+}
+function interessa(reg) {
+var i, n, L;
+if (reg.type === "attributes") return reg.target === reg.target.ownerDocument.body || (reg.target.matches && reg.target.matches(GATILHO));
+for (L = reg.addedNodes, i = 0; i < L.length; i++) { n = L[i]; if (n.nodeType === 1 && (n.matches(GATILHO) || (n.firstElementChild && n.querySelector(GATILHO)))) return true; }
+for (L = reg.removedNodes, i = 0; i < L.length; i++) { n = L[i]; if (n.nodeType === 1 && (n.matches(GATILHO) || (n.firstElementChild && n.querySelector(GATILHO)))) return true; }
+return false;
+}
+var obs = null;
+function ligar(doc) {
+doc = doc || global.document; if (!doc || !doc.documentElement || obs) return !!obs;
+avaliar(doc);
+if (typeof global.MutationObserver !== "function") return false;
+obs = new global.MutationObserver(function (regs) {
+for (var i = 0; i < regs.length; i++) if (interessa(regs[i])) { avaliar(doc); return; }
+});
+obs.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ATRIBUTOS });
+return true;
+}
+var MarcasCss = { REGRAS: REGRAS, GATILHO: GATILHO, avaliar: avaliar, estadoBim: estadoBim, interessa: interessa, ligar: ligar };
+global.MarcasCss = MarcasCss;
+if (typeof module !== "undefined" && module.exports) module.exports = MarcasCss;
+if (global.document && global.document.documentElement) ligar(global.document);
+})(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));
+} catch (e) { setTimeout(function () { throw e; }); }
 /* ==== js/dinheiro.js ==== */
 try {
 (function (global) {
@@ -1291,7 +1359,7 @@ recorte: "n:M4.5 1.5v10h10|k:M1.5 4.5h10v10",
 restaurar: "n:M5.5 5.5v-3h8v8h-3|kf:M2.5 5.5h8v8h-8z|k:M2.5 5.5h8v8h-8z",
 pdf: "n:M3.5 7v-5.5h6l3 3v2.5 M9.5 1.5v3h3|ks:M1 8h14v6.5h-14z"
 };
-var POR_COMANDO = {"rampa": "rampa", "guarda-corpo": "guardaCorpo", "rodape": "rodape", "rodape-acab": "rodape", "cob-calha": "calha", "cob-pluvial": "pluvial", "cob-descida": "pluvial", "esq-criterios": "criterios", "conc-criterios": "criterios", "ele-criterios": "criterios", "ele-circ-criterios": "criterios", "inc-dados": "criterios", "mob-opcoes": "engrenagem", "esq-auditar": "auditar", "mob-auditar": "auditar", "inc-auditar": "auditar", "acs-auditar": "auditar", "conc-auditar": "auditar", "hid-equipar-auditar": "auditar", "ele-circ-auditar": "auditar", "ele-auditar": "auditar", "p7-cota-alinhada": "cotaLinear", "cota-continua": "cotaContinua", "cotar-selecao": "cotaSelecao", "cotas-automaticas": "cotasAuto", "p7-cota-linear": "cotaLinear", "cotas-vivas": "cotaLinear", "p7-cota-radial": "cotaRadial", "p7-cota-diametro": "cotaDiametro", "p7-cota-elevacao": "cotaNivel", "cota": "cotaLinear", "gm-cota-rede": "cotasAuto", "fx-medir-longo": "medirLongo", "varredura": "varredura", "revolucao": "revolucao", "p11-divisa": "divisa", "vista-desenho": "cubo", "unir-geometria": "unir", "unir": "unir", "telhado-unir": "unir", "subtrair": "subtrair", "criar-similar": "similar", "mob-auto": "familia", "editor-familia": "familia", "inc-lancar": "extintor", "hid-equipar": "pia", "ele-auto": "pontos", "ele-aparelho-ponto": "tomada", "ele-circ": "quadro", "quadro-eletrico": "quadro", "ele-projeto": "raio", "luminaria-mep": "lampada", "cob-luminarias": "lampadaEmb", "ultra": "diamante", "p7-simbolo": "simbolo", "presets-acabamento": "paleta", "fechar-cantos": "canto", "aparar-canto": "aparar", "fx-caixa-selecao": "caixaSel", "met-chapa": "chapa", "p7-mascara": "mascara", "fx-propriedades": "propriedades", "met-mecanica": "engrenagem", "cotas-padrao": "arredondar", "p7-texto": "texto", "p7-tipos": "tiposTexto", "fx-interface": "interfaceUi", "viga": "perfil", "met-viga": "perfil", "trelica": "trelica", "met-pronta-trelica": "trelica", "cob-estrutura": "tesoura", "marc-tesoura": "tesoura", "met-porticos": "portico", "met-galpao-portico": "portico", "alinhar": "alinhar", "nivel-atual": "nivelAtual", "identificador-ambiente": "etiqueta", "identificar-todos": "etiqueta", "girar": "girar", "orbita": "orbita", "espelhar": "espelhar", "dividir-elemento": "dividir", "furo-laje": "furo", "escada": "escada", "escada-u": "escadaU", "sondagem": "sondagem", "fx-colar-alinhado": "colarAlinhado", "esq-auto": "porta", "nova-vista": "cubo"};
+var POR_COMANDO = {"rampa": "rampa", "guarda-corpo": "guardaCorpo", "rodape": "rodape", "rodape-acab": "rodape", "cob-calha": "calha", "cob-pluvial": "pluvial", "cob-descida": "pluvial", "esq-criterios": "criterios", "conc-criterios": "criterios", "ele-criterios": "criterios", "ele-circ-criterios": "criterios", "inc-dados": "criterios", "inc-alarme": "sino", "mob-opcoes": "engrenagem", "esq-auditar": "auditar", "mob-auditar": "auditar", "inc-auditar": "auditar", "proj-legal": "auditar", "acs-auditar": "auditar", "conc-auditar": "auditar", "hid-equipar-auditar": "auditar", "ele-circ-auditar": "auditar", "ele-auditar": "auditar", "p7-cota-alinhada": "cotaLinear", "cota-continua": "cotaContinua", "cotar-selecao": "cotaSelecao", "cotas-automaticas": "cotasAuto", "p7-cota-linear": "cotaLinear", "cotas-vivas": "cotaLinear", "p7-cota-radial": "cotaRadial", "p7-cota-diametro": "cotaDiametro", "p7-cota-elevacao": "cotaNivel", "cota": "cotaLinear", "gm-cota-rede": "cotasAuto", "fx-medir-longo": "medirLongo", "varredura": "varredura", "revolucao": "revolucao", "p11-divisa": "divisa", "vista-desenho": "cubo", "unir-geometria": "unir", "unir": "unir", "telhado-unir": "unir", "subtrair": "subtrair", "criar-similar": "similar", "mob-auto": "familia", "editor-familia": "familia", "inc-lancar": "extintor", "hid-equipar": "pia", "ele-auto": "pontos", "ele-aparelho-ponto": "tomada", "ele-circ": "quadro", "quadro-eletrico": "quadro", "ele-projeto": "raio", "luminaria-mep": "lampada", "cob-luminarias": "lampadaEmb", "ultra": "diamante", "p7-simbolo": "simbolo", "presets-acabamento": "paleta", "fechar-cantos": "canto", "aparar-canto": "aparar", "fx-caixa-selecao": "caixaSel", "met-chapa": "chapa", "p7-mascara": "mascara", "fx-propriedades": "propriedades", "met-mecanica": "engrenagem", "cotas-padrao": "arredondar", "p7-texto": "texto", "p7-tipos": "tiposTexto", "fx-interface": "interfaceUi", "viga": "perfil", "met-viga": "perfil", "trelica": "trelica", "met-pronta-trelica": "trelica", "cob-estrutura": "tesoura", "marc-tesoura": "tesoura", "met-porticos": "portico", "met-galpao-portico": "portico", "alinhar": "alinhar", "nivel-atual": "nivelAtual", "identificador-ambiente": "etiqueta", "identificar-todos": "etiqueta", "girar": "girar", "orbita": "orbita", "espelhar": "espelhar", "dividir-elemento": "dividir", "furo-laje": "furo", "escada": "escada", "escada-u": "escadaU", "sondagem": "sondagem", "fx-colar-alinhado": "colarAlinhado", "esq-auto": "porta", "nova-vista": "cubo"};
 var POR_COMANDO_FITA = {"viga":"viga","met-viga":"viga","graute":"graute","estrutural":"projetoEstrutural","cob-forro-estrutura":"forroEstrutura","marc-pergolado":"pergolado","met-enrijecedor":"enrijecedor","met-calc-livre":"estruturaDesenhada","met-ifc":"ifcFabricacao","met-montagem":"planoMontagem","trelica":"trelica","marc-tesoura":"tesoura","met-vista-portico":"portico","met-galpao":"galpao","modelos":"modelosAbertos","tipos-parede":"tiposParede","cota-iguais":"cotarIguais","disciplinas":"disciplinas","paineis":"organizarPaineis","ambientes-3d":"cubo","cob-sanca":"sanca","forro":"forro","criar-grupo":"criarGrupo","marc-catalogo":"chapasFitas","met-plano":"planoTrabalho","plano-trabalho":"planoTrabalho","met-cant-dupla":"cantoneiraDupla","met-calc-modelos":"modelosProntos","met-planif":"planificacao","elevacoes":"elevacoes","elevacao-vista":"elevacoes","pranchas":"pranchasProjeto","detalhe-peca":"detalhePeca","templates":"template","galeria-ia":"galeriaRenders","gerar-pranchas":"gerarPranchas","nova-folha":"novaFolha","construir-demolir":"construirDemolir","duplicar-folha":"copiar","met-desenho":"desenhoFabricacao","met-executivo":"pranchasExecutivas","paginar-alvenaria":"paredecebola","paginar-piso":"paginarPiso","lado-a-lado":"vistasLadoALado","eixo":"eixo","met-eixo":"eixo","met-grade-eixos":"eixo","quadro-eletrico":"quadro","marc-deck":"deck","met-vigas-pilares":"vigasEntrePilares","met-contravento":"contraventamento","met-nesting":"nesting","quant-ilustrado":"quantIlustrado","p11-csv":"pontosLevantamento","familias":"familia","modular":"modular","cotas-auto":"cotasAuto","separador-ambiente":"separadorAmbiente","met-cotas":"cotaLinear","cotas-ocultar":"cotaOculta","eletrocalha":"eletrocalha","telhado-borda":"telhadoBorda","met-terca":"terca","met-perfil":"perfilCoord","met-corte":"listaCorte","marc-serradas":"listaCorte","cota-numerar":"numerar","met-numerar":"numerar","componentes":"tee","legenda-mep":"legendaTubulacao","localizar-substituir":"localizarSubstituir","marc-explodir":"explodirPecas","met-etiquetas":"etiqueta","met-lista-montagem":"checklist","cob-telha":"telha","ajustar-paredes":"ajustarParedes","ajustar-tudo-paredes":"ajustarParedes","telhado-auto":"telhadoAuto","telhado-ambientes":"telhadoAmbientes","telhado-param":"telhadoParam","orc-modelo":"dinheiro","cob-calha-calc":"calha","cob-quant":"tabela","met-calc-assistente":"varinha","met-pintura":"pincel","met-orcamento":"dinheiro","met-orcfab":"fabrica","peso-coletar":"clique","conjuntos":"caixaSel","cota-furacao":"furo","acessorio-tubo":"acessorioTubo","p11-comp":"arvore","met-no":"noTrelica","demolir":"demolir","cotar-vista":"cotasAuto","posicionar-vista":"posicionar","p11-topo":"terreno","desconexoes":"desconexao","filtro-fase":"filtro","p11-entorno-ver":"olhoFechado","met-parafusos-ver":"parafuso","editar-contorno":"contorno","editar-grupo":"criarGrupo","conferir-modulacao":"conferirModulacao","verificar-sistemas":"auditar","advertencias":"alerta","met-conferir":"furoConferir","marc-planilha":"excel","met-listas":"excel","caixa-corte":"caixaCorte","p11-plataforma":"plataforma","marc-plano":"planoCorte","exemplo":"cubo","reuniao":"pessoas","p11-entorno":"entorno","gerar-volumetria":"gerarDeDesenho","p3d":"gerarDeDesenho","p11-dxf":"curvas","render-ia":"renderIa","salvar-vista-3d":"salvar","editor-familia":"familiaNova","componente":"cubo","marc-inserir":"inserirModulo","janela-3d":"janelaNova","met-placa-base":"placaBase","pavimentos":"pavimentos","sondagem":"sondagem","escada":"escada","escada-u":"escadaU","furo-laje":"furo","orbita":"orbita","met-chapa":"chapa","dispositivo-eletrico":"tomada","met-clip":"clip","p11-rotular":"etiqueta","marc-etiquetas":"etiqueta","quatro-d":"cronograma","fases":"fases","met-producao":"qr","modelar-ia":"comando","vista-inicial":"casa","desagrupar":"desagrupar","cob-platibanda":"platibanda","met-chapa-ext":"chapaExt","materiais":"materiais","p11-subregiao":"subregiao","opcoes-projeto":"parametros","limpar-nao-usados":"vassoura","mesa":"mesa","met-emenda":"emenda","met-cotas-eixos":"cotaLinear","cob-estr-verificar":"auditar","peso-pecas":"balanca","ele-docs":"docEletrico","ele-circ-pranchas":"pranchaEletrica","hid-etq-seta":"seta","conc-prelancar":"prelancar","conc-ifc":"ifcFabricacao","conc-sugerir":"varinha","conc-ocultar":"olhoFechado","conc-vista":"pilar","conc-pranchas":"projetoEstrutural","conc-opc":"ajustes","conc-sim-diag":"grafico","conc-memorial":"livro","ele-circ-auditar":"checklist","ele-circ-criterios":"parametros","marm-banho":"pia","marm-cozinha":"mesa","marm-precos":"tabela","marm-orcamento":"proposta"};
 (function () { for (var k in POR_COMANDO_FITA) if (Object.prototype.hasOwnProperty.call(POR_COMANDO_FITA, k)) POR_COMANDO[k] = POR_COMANDO_FITA[k]; })();
 var POR_COMANDO_R5 = {
@@ -1303,7 +1371,7 @@ var POR_COMANDO_R5 = {
 "p7-linha-detalhe": "desLinha", "p7-padroes-linha": "lista", "gerenc-padroes-linha": "lista", "p7-cota-linear": "regua", "cotar-vista": "planta",
 "met-catalogo": "pasta", "met-catalogo-br": "estoque", "familias-param": "parametros",
 "abrir-ifc": "importar", "salvar-opbim": "baixar", "editar-grupo": "editar",
-"cob-calha-calc": "calculadora", "cob-descida": "seta", "esq-auto": "varinha", "acs-auditar": "pessoa", "ajustar-tudo-paredes": "parede",
+"cob-calha-calc": "calculadora", "cob-descida": "seta", "esq-auto": "varinha", "acs-auditar": "pessoa", "acs-banheiro": "varinha", "exa-auto": "varinha", "esc-auto": "varinha", "esc-folhas": "prancha", "ajustar-tudo-paredes": "parede",
 "icar-simular": "ciclo", "gerar-ambientes": "varinha", "chamada-circular": "desCirculo", "tracar-auto": "varinha", "tracar-ambiente": "ambiente", "tracar-projeto": "planta"
 };
 (function () { for (var k in POR_COMANDO_R5) if (Object.prototype.hasOwnProperty.call(POR_COMANDO_R5, k)) POR_COMANDO[k] = POR_COMANDO_R5[k]; })();

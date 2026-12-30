@@ -90,10 +90,26 @@
       status(this.frase());
       return true;
     },
+    /* MODELO DE VISTA PRONTO (js/bimvisual.js) × DESTACAR: quem acaba de escolher um modelo quer vê-lo como na galeria. O "Nenhuma" que ficou na caixa (a própria fita o grava quando
+       a pessoa volta à Coordenação numa planta de disciplina) deixava a planta Humanizada cheia de tubo e eletroduto. O destaque de uma disciplina, que é escolha mesmo, fica. */
+    modeloEscolhido: function () {
+      var o = this._lerR(), n = 0; Object.keys(o).forEach(function (k) { if (o[k] === "nenhuma") { delete o[k]; n++; } });
+      if (n) { try { global.localStorage.setItem(this.CHAVE_RL, JSON.stringify(o)); } catch (e) {} }
+      return n;
+    },
+    _temModelo: function (id) { var M = global.BimModeloVista; try { return !!(M && M.visualDe && M.visualDe(id)); } catch (e) { return false; } },
     /* a disciplina com que a vista 2D foi feita (campo Disciplina / modelo de vista), sem o destaque */
     _rotuloDaVista: function (id) {
       var f = F(), d = f.daVista(this.discDaVista(id, "2d")), r = "";
       f.DISC_VIS.forEach(function (x) { if (x.id === d) r = x.rotulo; });
+      return r;
+    },
+    /* o modelo de vista de instalações (Hidro Colorido, Elétrica Colorida…) também manda no 3D: a casa vai para o fundo sem ninguém ter mexido na caixa. Dizer "Nenhuma" aí era mentira,
+       e a pessoa não tinha como pedir a casa inteira de volta */
+    _rotuloDoModelo3d: function () {
+      var M = global.BimModeloVista, V = global.BimVisual, q = null, t = null, r = ""; if (!M || !M.visualDe || !V) return "";
+      try { q = M.visualDe(null); t = q ? V.ler(q.id, "tres") : null; t = t && t.tres; } catch (e) { t = null; }
+      if (t && t.foco && t.foco.disc) F().DISC_VIS.forEach(function (x) { if (x.id === t.foco.disc) r = x.rotulo; });
       return r;
     },
     /* a caixa "Destacar": mora na barra de status (js/bimshell.js) e só existe na Coordenação */
@@ -102,8 +118,8 @@
       var cx = doc.querySelector("[data-rv-destacar-caixa]"), sel = doc.querySelector("[data-rv-destacar]"); if (!cx || !sel) return;
       var ok = this.livre() && this._ativaTipo !== "folha" && this._ativaTipo !== "delim";
       cx.hidden = !ok; cx.style.display = ok ? "inline-flex" : "none"; if (!ok) return;
-      var dois = this._ehDois(this._ativa), rot = dois ? this._rotuloDaVista(this._ativa) : "", v = this.realce(this._ativa) || (rot ? "" : "nenhuma");
-      var h = (rot ? '<option value="">Como a vista (' + esc(rot) + ")</option>" : "") + '<option value="nenhuma">Nenhuma</option>' +
+      var dois = this._ehDois(this._ativa), rot = dois ? this._rotuloDaVista(this._ativa) : this._rotuloDoModelo3d(), v = this.realce(this._ativa) || (rot ? "" : "nenhuma");
+      var h = (rot ? '<option value="">Como ' + (dois ? "a vista" : "o modelo") + " (" + esc(rot) + ")</option>" : "") + '<option value="nenhuma">Nenhuma</option>' +
         f.DISC_VIS.map(function (d) { return '<option value="' + d.id + '">' + esc(d.rotulo) + "</option>"; }).join("");
       if (sel._h !== h) { sel.innerHTML = h; sel._h = h; }
       sel.value = v;
@@ -230,7 +246,7 @@
       if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
       if (fitaId === "completo" && this._ehDois(this._ativa)) {
         /* Coordenação na planta de uma disciplina: ⚠ não mexe no campo da vista (é o que sai na folha) — só a tela passa a mostrar tudo em tom normal */
-        if (this._rotuloDaVista(this._ativa)) this.destacar("nenhuma");
+        if (this._rotuloDaVista(this._ativa) && !this._temModelo(this._ativa)) this.destacar("nenhuma");   /* com um modelo de vista pronto a planta segue o desenho dele; tubo por cima, só pedindo na caixa */
         this._refazerImplicitas(this._ativa); this._pintarCaixa();
         return true;
       }

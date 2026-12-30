@@ -299,6 +299,45 @@
     }
     return false;
   }
+  /* ------------------------------------------------------------ A VISTA REAL DO MODELO NO CORTE E NA FACHADA (js/arqvista.js, 29/12/2026)
+     Com o modelo aberto, o corte e a fachada são o desenho do próprio modelo (caixilho, escada, móvel, fundação, terreno); este arquivo continua dono das cotas, dos níveis e dos nomes.
+     Coordenadas: a vista devolve x = distância do ponto a da linha e y = −cota. A linha do corte começa FOLGA metros antes de u0. */
+  var FOLGA_V = 1.5;
+  function AV() { return dep("ArqVista", "./arqvista.js"); }
+  function vistaDoCorte(c, ct, den) {
+    if (!c || !c.vista || !AV()) return null;
+    var a = ct.u0 - FOLGA_V, b = ct.u1 + FOLGA_V, v = null;
+    try { v = c.vista.corte(ct.eixo === "x" ? { ax: a, az: ct.coord, bx: b, bz: ct.coord, den: den } : { ax: ct.coord, az: a, bx: ct.coord, bz: b, den: den }); } catch (e) { v = null; }
+    return v ? AV().recortar(v, [FOLGA_V - 0.9, -1e4, ct.u1 - ct.u0 + FOLGA_V + 0.9, 1e4]) : null;
+  }
+  /* a altura que o desenho ocupa: a sapata e a viga baldrame de verdade ficam abaixo do piso, e a cota de baixo tem de descer junto */
+  function alturaReal(v) {
+    var y0 = Infinity, y1 = -Infinity;
+    if (v) v.caminhos.forEach(function (q) { if (q.cam === "ARQ-MOVEL") return; q.partes.forEach(function (p) { p.p.forEach(function (z) { y0 = Math.min(y0, z[1]); y1 = Math.max(y1, z[1]); }); }); });
+    return y1 > y0 ? { yMin: -y1, yMax: -y0 } : null;
+  }
+  function linhaFachada(c, vv, mf) {
+    var r = [vv.v[1], -vv.v[0]], v = vv.v, dep = -Infinity, rec = Infinity;
+    arr(c.dados.paredes).concat(arr(c.dados.pilares), arr(c.dados.lajes), arr(c.dados.telhados)).forEach(function (w) { arr(w.pBeiral || w.pts).forEach(function (q) { var p = q[0] * v[0] + q[1] * v[1]; dep = Math.max(dep, p); rec = Math.min(rec, p); }); });
+    if (!isFinite(dep)) return null;
+    var u0 = mf.uMin - FOLGA_V, u1 = mf.uMax + FOLGA_V, k = dep + 4;
+    return { ax: u0 * r[0] + k * v[0], az: u0 * r[1] + k * v[1], bx: u1 * r[0] + k * v[0], bz: u1 * r[1] + k * v[1], prof: dep - rec + 12, elevacao: true };
+  }
+  function vistaDaFachada(c, vv, mf, den) {
+    if (!c || !c.vista || !AV()) return null;
+    var q = linhaFachada(c, vv, mf), v = null; if (!q) return null; q.den = den;
+    try { v = c.vista.corte(q); } catch (e) { v = null; }
+    /* abaixo do piso só interessa quando há talude: no terreno plano a linha de terra fecha o desenho */
+    return v ? AV().recortar(v, [FOLGA_V - 0.9, -1e4, mf.uMax - mf.uMin + FOLGA_V + 0.9, mf.perfil ? -mf.yMin : 0.0005]) : null;
+  }
+  /* os pavimentos do modelo como linhas de nível do corte e da fachada: nome e cota (o que a prancha antiga chamava só de "topo da parede") */
+  function niveisDosPavimentos(c, topo) {
+    if (!c.vista) return [];
+    var d = DS();
+    return arr(c.dados.pavimentos).filter(function (p) { return Math.abs(num(p.cota, 0)) > 0.02 && num(p.cota, 0) < topo - 0.02; }).map(function (p) { return { y: p.cota, t: d.nivelTxt(p.cota) + " " + txt(p.nome).toLowerCase() }; });
+  }
+  function nomeTerreo(c) { var p = c.vista ? arr(c.dados.pavimentos).filter(function (q) { return Math.abs(num(q.cota, 0)) <= 0.02; })[0] : null; return p ? " " + txt(p.nome).toLowerCase() : ""; }
+
   /* ------------------------------------------------------------ desenho de UM corte numa janela (x, y) do papel */
   function desenharCorte(c, ct, mc, X, Yb, k, ex) {
     var D = c.D, d = DS(), g = G(), C = d.conv();
@@ -310,12 +349,15 @@
     var reforma = c.op && c.op.estiloCorte === "reforma";
     var cam = reforma ? { novo: "ARQ-PAREDE-NOVO", existente: "ARQ-PAREDE-EXISTENTE" } : { novo: "ARQ-PAREDE", existente: "ARQ-PAREDE" };
     var fill = reforma ? { novo: C.novo.fill, existente: C.existente.fill } : { novo: d.K.pocheEscuro, existente: d.K.pocheEscuro };
+    var rv = ex ? null : vistaDoCorte(c, ct, Math.round(1000 / k)), prof = mc.prof || 1.0;
+    if (rv && rv.caminhos.length) AV().desenhar(D, rv, function (x, y) { return [U(x + ct.u0 - FOLGA_V), Y(-y)]; }, k, { fundo: true });
+    else rv = null;
+    (rv ? function (fn) { d.calado(D, fn); } : function (fn) { fn(); })(function () {
     /* TERRENO: a linha do terreno e uma FAIXA DE SOLO com hachura diagonal abaixo dela (até 1,0 m abaixo da fundação mais funda, no mínimo 1,0 m),
        do fim do corte até o eixo da rua quando a linha dá para a frente */
     var mgS = ex && ex.margem != null ? ex.margem : 0.9, uL = ct.u0 - mgS, uR = ct.u1 + mgS;   /* ex.margem: a faixa de solo além do corte (a folha executiva usa pouco: as chamadas ficam coladas) */
     if (mc.rua && mc.frente > 0) uR = (mc.lote ? mc.lote[1] : ct.u1) + mc.rua.passeio + mc.rua.meia + 0.4;
     if (mc.rua && mc.frente < 0) uL = (mc.lote ? mc.lote[0] : ct.u0) - mc.rua.passeio - mc.rua.meia - 0.4;
-    var prof = mc.prof || 1.0;
     var solo = [[U(uL), Y(0)], [U(uR), Y(0)], [U(uR), Y(-prof)], [U(uL), Y(-prof)]];
     if (!(ex && ex.semSolo)) {   /* o detalhe ampliado (recorte do corte) não tem terreno nem baldrame: só o que está na janela */
     if (mc.perfil && mc.perfil.length >= 2) {   /* F1: o talude do topossólido: o topo do solo é o PERFIL (mesmas pontas uL e uR) */
@@ -376,7 +418,7 @@
         d.fundoPol(D, Pb, "#fff"); D._cam = "ARQ-OCULTA"; D.traco(Pb, true); D._cam = null; D.add('<polygon points="' + d.pts(Pb) + '" fill="none"' + d.atr(D, "ARQ-OCULTA", 1) + "/>");
         D.linha(Pb[0][0], Pb[0][1], Pb[2][0], Pb[2][1], "ARQ-OCULTA"); D.linha(Pb[1][0], Pb[1][1], Pb[3][0], Pb[3][1], "ARQ-OCULTA"); nbal++;
       });
-      if (nbal) {
+      if (nbal && !c.semNotas) {   /* semNotas: a folha da prefeitura (js/legalmun.js) não leva nota de obra */
         var tb2 = "VIGA BALDRAME (CONVENÇÃO), SOB AS PAREDES: CONFORME PROJETO ESTRUTURAL — TERRENO PLANO", wb2 = d.largTexto(tb2, 1.9), xb2 = U(ct.u0), yb2 = Y(-hb) + 3.2;
         d.mascara(D, [xb2 - 0.4, yb2 - 1.9, xb2 + wb2 + 0.4, yb2 + 0.6]); D.texto(xb2, yb2, tb2, 1.9, { al: "E" });
       }
@@ -408,6 +450,7 @@
     });
     /* forro */
     mc.forros.forEach(function (f) { D.linha(U(f.u0), Y(f.y), U(f.u1), Y(f.y), "ARQ-FORRO-DET"); D.linha(U(f.u0), Y(f.y) - 0.5, U(f.u1), Y(f.y) - 0.5, "ARQ-FORRO-DET"); });
+    });
     /* R01 — a rua e o lote (manual p.11): ALINHAMENTO DO LOTE, MEIO-FIO, PASSEIO PÚBLICO e EIXO DA RUA em linhas traço-ponto verticais com o nome ao lado, e o meio-fio em corte */
     if (mc.rua && mc.lote) {
       var sg = mc.frente, uAl = sg > 0 ? mc.lote[1] : mc.lote[0], uMf = uAl + sg * mc.rua.passeio, uEx = uMf + sg * mc.rua.meia, alto = Math.min(mc.yMax + 0.3, 4.2);
@@ -417,7 +460,7 @@
       });
       var mf = R(Math.min(uMf, uMf + sg * 0.15), -0.15, Math.max(uMf, uMf + sg * 0.15), 0);
       d.fundoPol(D, mf, fill.novo); D._cam = "ARQ-PAREDE"; D.traco(mf, true); D._cam = null; D.add('<polygon points="' + d.pts(mf) + '" fill="none"' + d.atr(D, "ARQ-PAREDE", 1) + "/>");
-      D.texto(U(uEx) + 2.2, Y(-prof) - 1.4, "RUA E PASSEIO ESQUEMÁTICOS (passeio " + d.br(mc.rua.passeio, 2) + " m · meia rua " + d.br(mc.rua.meia, 2) + " m): conferir no local", 1.8, { al: sg > 0 ? "D" : "E" });
+      if (!c.semNotas) D.texto(U(uEx) + 2.2, Y(-prof) - 1.4, "RUA E PASSEIO ESQUEMÁTICOS (passeio " + d.br(mc.rua.passeio, 2) + " m · meia rua " + d.br(mc.rua.meia, 2) + " m): conferir no local", 1.8, { al: sg > 0 ? "D" : "E" });
     }
     return { U: U, Y: Y };
   }
@@ -469,17 +512,20 @@
   /* telhado de UMA água não tem cumeeira: o ponto mais alto é a borda alta da água (o revisor, 25/10/2026: "cumeeira" num telhado inclinado para um lado só) */
   function cumeeiraReal(c) { return arr((c.dados || {}).telhados).some(function (t) { return num(t.cumeeira, 0) > 0.05; }); }
   function niveisCorte(c, ct, mc, F) {
-    var D = c.D, d = DS(), uMax = mc.rua && mc.frente > 0 && mc.lote ? mc.lote[1] + mc.rua.passeio + mc.rua.meia + 0.4 : ct.u1 + 0.9, xr = F.U(uMax) + 16, lista = [{ y: 0, t: "±0,00" }];
+    var D = c.D, d = DS(), uMax = mc.rua && mc.frente > 0 && mc.lote ? mc.lote[1] + mc.rua.passeio + mc.rua.meia + 0.4 : ct.u1 + 0.9, xr = F.U(uMax) + 16, lista = [{ y: 0, t: "±0,00" + nomeTerreo(c) }];
     var topo = Math.max.apply(null, [0].concat(mc.paredes.filter(function (p) { return !p.muro; }).map(function (p) { return p.yt; })));
     var cum = Math.max.apply(null, [-9].concat(mc.telhado.map(function (t) { return Math.max(t.ya, t.yb); })));
     var fv = {}; mc.forros.forEach(function (f) { if (!fv[f.y]) { fv[f.y] = 1; lista.push({ y: f.y, t: d.nivelTxt(f.y) + " forro" }); } });
+    niveisDosPavimentos(c, topo).forEach(function (q) { lista.push(q); });
     if (topo > 0.1) lista.push({ y: topo, t: d.nivelTxt(topo) + " topo da parede" });
     if (cum > -9) lista.push({ y: cum, t: d.nivelTxt(cum) + (cumeeiraReal(c) ? " cumeeira" : " ponto mais alto do telhado") });
     /* R01 — linhas de nível tracejadas de lado a lado (manual p.11: COBERTURA / 2º PAV. / TÉRREO / MEIO-FIO) com o nome do nível à esquerda */
     var uMin = mc.rua && mc.frente < 0 && mc.lote ? mc.lote[0] - mc.rua.passeio - mc.rua.meia - 0.4 : ct.u0 - 0.9, xl = F.U(uMin);
     var xA = mc.rua && mc.lote ? F.U(mc.frente > 0 ? mc.lote[1] : mc.lote[0]) : null, xFim = xA != null && mc.frente > 0 ? xA - 1 : F.U(uMax), xIni = xA != null && mc.frente < 0 ? xA + 1 : xl;
-    lista.forEach(function (n) { if (n.y > 0.05) D.linha(xIni, F.Y(n.y), xFim, F.Y(n.y), "ARQ-EIXO"); });
-    (c.tituloEmbaixo ? colocarNiveisEmpilha : colocarNiveis)(D, xr, lista, F);
+    lista.forEach(function (n) { if (n.y > 0.05) d.linhaVazada(D, xIni, F.Y(n.y), xFim, F.Y(n.y), "ARQ-EIXO"); });
+    (c.tituloEmbaixo || c.vista ? colocarNiveisEmpilha : colocarNiveis)(D, xr, lista, F);
+    var Vn = c.tituloEmbaixo ? null : visualCorte();   /* o modelo com o nível dos dois lados: à esquerda, depois das cotas de altura */
+    if (Vn && Vn.nivel.ver && Vn.nivel.lados === 2) { var xe = F.U(ct.u0) - 16 - d.S.entreCadeias(D.escCota) - 7, ant = null; lista.forEach(function (n) { var y = F.Y(n.y); if (ant != null && y - ant < 5.6) return; ant = y; D.nivel(xe, y, n.t, -1); }); }
   }
   /* R01 — cotas verticais DENTRO do corte (manual p.11: pé-direito de cada ambiente; peitoril, altura e verga de cada abertura cortada) */
   function cotasInternasCorte(c, ct, mc, F, k) {
@@ -515,12 +561,19 @@
   }
   function rotulosCorte(c, ct, mc, F, k) {
     var D = c.D, d = DS(), sem = [];
+    if (c.semNomes) return sem;
+    var Vc = c.tituloEmbaixo ? null : visualCorte();
     mc.ambientes.forEach(function (a) {
       var yb = a.base + 0.15, yt = a.base + Math.max(a.pe, 2.2), P0 = [F.U(a.u0) + 1.2, F.Y(yt)], P1 = [F.U(a.u1) - 1.2, F.Y(yb)];
       if (P1[0] - P0[0] < 6) return;
       var cen = [(P0[0] + P1[0]) / 2, (P0[1] + P1[1]) / 2];
-      var jogos = [[{ t: txt(a.nome).toUpperCase(), h: d.K.hLetra.rotulo }, { t: "PD = " + d.br(a.pe, 2) + " m" }], [{ t: txt(a.nome).toUpperCase(), h: 2.4 }]];
-      if (!d.rotuloBloco(D, cen, null, [P0[0], P0[1], P1[0], P1[1]], { jogos: jogos })) sem.push(a.nome);
+      var jogos = [[{ t: txt(a.nome).toUpperCase(), h: d.K.hLetra.rotulo }, { t: Vc && Vc.ambiente.noCorte ? "PISO " + d.nivelTxt(a.base) : "PD = " + d.br(a.pe, 2) + " m" }], [{ t: txt(a.nome).toUpperCase(), h: 2.4 }]];
+      var ar = [P0[0], P0[1], P1[0], P1[1]], ok = d.rotuloBloco(D, cen, null, ar, { jogos: jogos });
+      if (!ok && c.vista) ok = d.soTextos(D, function () { return d.rotuloBloco(D, cen, null, ar, { jogos: jogos, fundo: true, fatores: [1, 0.9, 0.8, 0.7, 0.62] }); });   /* a porta de correr do fundo ocupa a sala inteira: o nome entra por cima do vidro */
+      if (!ok) sem.push(a.nome);
+      else if (Vc && Vc.ambiente.modelo === "caixa" && D.tb.length) {   /* a plaquinha do nível do piso, moldura fina em volta da segunda linha */
+        var tb = D.tb[D.tb.length - 1]; if (/^PISO/.test(D._ultimoTexto || "")) D.add('<rect x="' + d.n(tb[0] - 0.8) + '" y="' + d.n(tb[1] - 0.5) + '" width="' + d.n(tb[2] - tb[0] + 1.6) + '" height="' + d.n(tb[3] - tb[1] + 0.8) + '" fill="none" stroke="' + Vc.ambiente.cor + '" stroke-width="0.13" data-cam="ARQ-SIMBOLO" data-vs="1"/>');
+      }
     });
     return sem;
   }
@@ -538,14 +591,28 @@
   }
 
   function tituloEmbaixoCorte(c, x, y, nome, esc) {
+    if (typeof c.tituloAbaixo === "function") { c.tituloAbaixo(x, y, nome, esc); return; }   /* o projeto legal (js/legalmun.js) escreve o título como na prancha modelo da prefeitura */
     var AIm = dep("ArqInteriores", "./arqinteriores.js");
     if (AIm && AIm._int && AIm._int.tituloAbaixo) AIm._int.tituloAbaixo(c.D, x, y, nome, esc ? "1:" + esc : null);
   }
+  function visualCorte() { var E = global.ArqEstilo || dep("ArqEstilo", "./arqestilo.js"); return (E && E.visualCorte) || null; }
+  /* o plano do OUTRO corte visto dentro deste: linha em pé com a marca do modelo em cima e o pé embaixo. O corte olha para a esquerda de quem anda na linha dele (o AA para o fundo do lote, o BB para +x) */
+  function corteCruzado(c, ct, mc, F, o, V) {
+    if (o === ct || o.eixo === ct.eixo || !(o.coord > ct.u0 - 0.5 && o.coord < ct.u1 + 0.5)) return;
+    var D = c.D, d = DS(), S = V.secao, x = F.U(o.coord), y0 = F.Y(mc.yMax) - 5, y1 = F.Y(mc.yMin) + 3, olha = ct.eixo === "x" ? 1 : -1;
+    d.linhaVazada(D, x, y0, x, y1, "ARQ-CORTE");
+    [[y0, -1, "ini"], [y1, 1, "fim"]].forEach(function (q) { D.pecas(d.S._motorVisual().secao(V, { letra: o.letra }, q[2]), function (a, b) { return [x + olha * b, q[0] + q[1] * a]; }, "ARQ-SIMBOLO"); });
+    (D.mascaras = D.mascaras || []).push([x - S.r, y0 - S.r * 2, x + S.r, y0]);
+  }
   function cortes(c) {
     var D = c.D, d = DS(), A = c.A, cts = c.cortes, mcs = cts.map(function (ct) { return modeloCorte(c, ct); });
+    /* com a vista real: a rua e o passeio esquemáticos saem (não estão no modelo) e a altura passa a ser a do desenho, com a fundação */
+    if (c.vista) mcs.forEach(function (m, i) { var h = alturaReal(vistaDoCorte(c, cts[i], 75)); if (!h) return; m.rua = null; m.yMin = Math.min(m.yMin, h.yMin); m.yMax = Math.max(m.yMax, h.yMax); });
     var ws = cts.map(function (ct, i) { var m = mcs[i]; return ct.u1 - ct.u0 + 1.8 + (m.rua ? m.rua.passeio + m.rua.meia + 0.6 : 0); }), hs = mcs.map(function (m) { return (m.yMax - m.yMin) + 0.1; });
-    var TOPO = c.tituloEmbaixo ? 4 : 14, ex = { fx: 24 + 36 + 40, fy: TOPO + 6 + 20 + (c.tituloEmbaixo ? 14 : 0) };
-    var el = escolherEscala(ws, hs, { x: A.x, y: A.y, w: A.w - 4, h: A.h - 4 }, (c.bloco ? [50, 75, 100, 125, 150, 200] : [25, 50, 75, 100, 125, 150, 200]), ex), k = el.k, sem = [], x = A.x + 4, y = A.y + 2;
+    /* MODELO DE VISTA PRONTO: a marca do outro corte em pé dentro deste e o nível dos dois lados pedem papel em cima e à esquerda */
+    var ESv = c.tituloEmbaixo ? null : visualCorte(), cz = ESv && ESv.secao.noCorte ? 15 : 0, mE = ESv && ESv.nivel.ver && ESv.nivel.lados === 2 ? 36 : 0;
+    var TOPO = (c.tituloEmbaixo ? 4 : 14) + cz, ex = { fx: 24 + 36 + 40 + mE, fy: TOPO + 6 + 20 + (c.tituloEmbaixo ? 14 : 0) };
+    var el = escolherEscala(ws, hs, { x: A.x, y: A.y, w: A.w - 4, h: A.h - 4 }, (c.escCorte ? [c.escCorte] : (c.bloco ? [50, 75, 100, 125, 150, 200] : [25, 50, 75, 100, 125, 150, 200])), ex), k = el.k, sem = [], x = A.x + 4, y = A.y + 2;
     /* SÉRIE (sem c.bloco), 15/11/2026: cada corte na SUA maior escala (1:25 a 1:200) — o corte BB atravessa o lote e a rua (28 m) e puxava o AA para 1:75; agora cada um usa a maior
        escala em que cabe na largura e, empilhados, na altura da folha (o título de cada corte diz a escala dele). O arranjo (c.bloco) segue com UMA escala para os blocos. */
     var escs = null;
@@ -562,10 +629,11 @@
       /* c.bloco (js/arqdiagrama.js): cada corte é um BLOCO que o motor de diagramação põe onde couber */
       (c.bloco || function (nome, fn) { return fn(); })("corte-" + ct.letra + ct.letra, function () {
         d.escalaCota(D, escI); if (!c.tituloEmbaixo) d.titulo(D, x, y, "CORTE " + ct.letra + ct.letra, "ESC 1:" + escI, i + 1);
-        var X = x + 24 + (0.9 + (mc.rua && mc.frente < 0 ? mc.rua.passeio + mc.rua.meia + 0.6 : 0)) * k, Yb = y + TOPO + 6 + (mc.yMax - mc.yMin) * k;   /* Yb = o papel da cota mc.yMin */
+        var X = x + 24 + mE + (0.9 + (mc.rua && mc.frente < 0 ? mc.rua.passeio + mc.rua.meia + 0.6 : 0)) * k, Yb = y + TOPO + 6 + (mc.yMax - mc.yMin) * k;   /* Yb = o papel da cota mc.yMin */
         var Fi = desenharCorte(c, ct, mc, X, Yb, k, c.tituloEmbaixo ? { vistaSolida: true, vistaFill: "#fff", chamadaAgua: true } : undefined);   /* abertura ao fundo em LINHA CHEIA com preenchimento (e-book), não tracejada */
         if (c.tituloEmbaixo) tituloEmbaixoCorte(c, x + 24, Yb + 15, "CORTE " + ct.letra + ct.letra, escI);
         cotasCorte(c, ct, mc, Fi, k); cotasInternasCorte(c, ct, mc, Fi, k); niveisCorte(c, ct, mc, Fi);
+        if (cz) cts.forEach(function (o) { corteCruzado(c, ct, mc, Fi, o, ESv); });
         sem = sem.concat(rotulosCorte(c, ct, mc, Fi, k));
       }, "CORTE " + ct.letra + ct.letra);
       if (!escs && el.modo === "lado") x += wm; else y += hm;
@@ -669,6 +737,12 @@
     var D = c.D, d = DS(), g = G();
     function U(u) { return X + (u - mf.uMin) * k; }
     function Y(y) { return Yb - (y - mf.yMin) * k; }
+    var rv = vistaDaFachada(c, vv, mf, Math.round(1000 / k));
+    if (rv && rv.caminhos.length) {
+      AV().desenhar(D, rv, function (x, y) { return [U(x + mf.uMin - FOLGA_V), Y(-y)]; }, k, { fachada: true });
+      if (!mf.perfil) D.linha(U(mf.uMin - 0.9), Y(0), U(mf.uMax + 0.9), Y(0), "ARQ-TERRENO");
+      return { U: U, Y: Y };
+    }
     if (mf.perfil && mf.perfil.length >= 2) {   /* F1: o talude do topossólido: faixa de solo hachurada sob o perfil (a mesma linguagem dos cortes) */
       var yb0 = Math.min.apply(null, mf.perfil.map(function (q) { return q[1]; })) - 0.25, ult = mf.perfil[mf.perfil.length - 1], solo = mf.perfil.map(function (q) { return [U(q[0]), Y(q[1])]; }).concat([[U(ult[0]), Y(yb0)], [U(mf.perfil[0][0]), Y(yb0)]]);
       d.fundoPol(D, solo, "#fff");
@@ -696,7 +770,7 @@
       D.add('<polygon points="' + d.pts(P) + '" fill="none"' + d.atr(D, it.tipo === "muro" ? "ARQ-MURO" : "ARQ-VAO", 1) + "/>");
       nPar++;
       /* vãos desta parede: só nas paredes de frente (a espessura de fora não tem janela) */
-      if (it.tipo === "parede" && (it.u1 - it.u0) > 0.35) {
+      if ((it.tipo === "parede" || (c.vaosNoMuro && it.tipo === "muro")) && (it.u1 - it.u0) > 0.35) {
         mf.vaos.filter(function (q) { return q.parede === it.id; }).forEach(function (q) {
           var h = q.largura / 2, u = mf.proj([q.x, q.z]), y0 = it.yb + q.peitoril, y1 = y0 + q.altura, Q = [[U(u - h), Y(y1)], [U(u + h), Y(y1)], [U(u + h), Y(y0)], [U(u - h), Y(y0)]];
           if (!c.tituloEmbaixo) {   /* série ARQ-08 antiga: aberturas tracejadas do manual (byte a byte igual ao master) */
@@ -762,19 +836,25 @@
       var P = vs.map(function (y) { return [X0, F.Y(y)]; }), vals = []; for (var i = 0; i + 1 < vs.length; i++) vals.push(d.cotaTxt(vs[i + 1] - vs[i]));
       D.cadeia(P, 0, vals, { offs: [4.5], desde: P.map(function () { return false; }), semExt: true });
     }
-    var xr = F.U(mf.uMax) + 14, niv = [{ y: 0, t: "±0,00" }]; if (topoPar > 0.05) niv.push({ y: topoPar, t: d.nivelTxt(topoPar) }); if (cum > topoPar + 0.05) niv.push({ y: cum, t: d.nivelTxt(cum) + (cumeeiraReal(c) ? " cumeeira" : " ponto mais alto do telhado") });
-    (c.tituloEmbaixo ? colocarNiveisEmpilha : colocarNiveis)(D, xr, niv, F);
+    var xr = F.U(mf.uMax) + 14, niv = [{ y: 0, t: "±0,00" + nomeTerreo(c) }]; niveisDosPavimentos(c, topoPar).forEach(function (q) { niv.push(q); }); if (topoPar > 0.05) niv.push({ y: topoPar, t: d.nivelTxt(topoPar) }); if (cum > topoPar + 0.05) niv.push({ y: cum, t: d.nivelTxt(cum) + (cumeeiraReal(c) ? " cumeeira" : " ponto mais alto do telhado") });
+    (c.tituloEmbaixo || c.vista ? colocarNiveisEmpilha : colocarNiveis)(D, xr, niv, F);
     /* cota geral embaixo */
     var yL = F.Y(0) + 9; D.cota(F.U(mf.uMin), yL, F.U(mf.uMax), yL, 0, d.cotaTxt(mf.uMax - mf.uMin), { desde: [false, false], semExt: true });
   }
   function fachadas(c) {
-    var D = c.D, d = DS(), A = c.A, vvs = vetoresVista(c.idx), mfs = vvs.map(function (vv) { return modeloFachada(c, vv); });
+    var D = c.D, d = DS(), A = c.A, vvs = vetoresVista(c.idx).filter(function (vv, iv) { return !c.soFachadas || c.soFachadas.indexOf(iv) >= 0; }), mfs = vvs.map(function (vv) { return modeloFachada(c, vv); });
     var ws = mfs.map(function (m) { return m.uMax - m.uMin + 1.8; }), hs = mfs.map(function (m) { return m.yMax - m.yMin + 0.3; });
     var cel = { w: A.w / 2 - 4, h: A.h / 2 - 2 }, TOPOF = c.tituloEmbaixo ? 4 : 14, ex = { fx: 14 + 30, fy: TOPOF + 18 + (c.tituloEmbaixo ? 12 : 0) };
-    var esc = c.bloco ? [50, 75, 100, 125, 150, 200] : [25, 50, 75, 100, 125, 150, 200], k = 0.005, ch = null;   /* série (sem c.bloco): a maior escala que cabe, até 1:25 */
+    var esc = c.escFachada ? [c.escFachada] : c.bloco ? [50, 75, 100, 125, 150, 200] : [25, 50, 75, 100, 125, 150, 200], k = 0.005, ch = null;   /* série (sem c.bloco): a maior escala que cabe, até 1:25 */
+    /* no padrão gráfico as fachadas têm a folha delas: vale a maior escala em que TODAS cabem nela. A grade de 2 x 2 obrigava a lateral comprida a caber em meia folha, e as quatro saíam em 1:125 com
+       metade do papel em branco */
+    var DGm = c.vista && c.bloco ? global.ArqDiagrama || (typeof require === "function" ? require("./arqdiagrama.js") : null) : null;
+    /* 84 mm = a cota da altura à esquerda e, à direita, o triângulo e o texto do nível ("+3,20 1º pavimento") */
+    function cabemNaFolha(kk) { var r = DGm.empacotar(mfs.map(function (m, q) { return { id: "f" + q, w: (m.uMax - m.uMin) * kk + 84, h: hs[q] * kk + ex.fy, ordem: q }; }), { w: A.w, h: A.h }); return r.folhas.length === 1 && !r.naoCabe.length; }
     for (var i = 0; i < esc.length && !ch; i++) {
       var kk = 1000 / esc[i], ok = true;
-      for (var j = 0; j < mfs.length; j++) if (ws[j] * kk + ex.fx > cel.w || hs[j] * kk + ex.fy > cel.h) ok = false;
+      if (DGm) ok = cabemNaFolha(kk);
+      else for (var j = 0; j < mfs.length; j++) if (ws[j] * kk + ex.fx > cel.w || hs[j] * kk + ex.fy > cel.h) ok = false;
       if (ok) { ch = esc[i]; k = kk; }
     }
     if (!ch) { ch = 200; k = 5; c.avisos.push("ARQ-08: as fachadas não cabem em 1:200 nesta folha: aumente o formato."); }

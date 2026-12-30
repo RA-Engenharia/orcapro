@@ -41108,20 +41108,36 @@ if (d) desenhos.push(d);
 });
 return { ok: desenhos.length > 0, desenhos: desenhos, avisos: avisos };
 }
+var KG_ = { fatorPeca: 14, perdaPlanta: 0.75 };
+function apara(l, b) {
+var t0 = 0, t1 = 1, dx = l.x2 - l.x1, dy = l.y2 - l.y1, fora = false;
+[[-dx, l.x1 - b[0]], [dx, b[2] - l.x1], [-dy, l.y1 - b[1]], [dy, b[3] - l.y1]].forEach(function (q) { if (!q[0]) { if (q[1] < 0) fora = true; return; } var r = q[1] / q[0]; if (q[0] < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r); });
+if (fora || t1 - t0 < 1e-6) return null; var o = {}, k; for (k in l) o[k] = l[k];
+o.x1 = l.x1 + dx * t0; o.y1 = l.y1 + dy * t0; o.x2 = l.x1 + dx * t1; o.y2 = l.y1 + dy * t1; return o;
+}
 function gerarGeral(rede, ix, colunas, pavs, opcoes, avisos) {
 var out = [];
 arr(opcoes.geral).forEach(function (def) {
 var trs = arr(rede.trechos).filter(function (t) { return def.sistemas.indexOf(t.sistema) >= 0 && t.p1 && t.p2; });
 if (!trs.length) return;
 var area = opcoes.area && opcoes.area.w > 0 && opcoes.area.h > 0 ? opcoes.area : null, fat = opcoes.mmPorM > 0 ? [opcoes.mmPorM] : (area ? K.fatoresGeral : [K.fatorPadrao]), d = null, i;
-for (i = 0; i < fat.length; i++) {
+function acha(op) { d = null; for (i = 0; i < fat.length; i++) {
 if (area && i < fat.length - 1) {
 var pp = pontos_(trs).map(function (p) { return proj(p, fat[i]); }), xs = pp.map(function (p) { return p[0]; }), ys = pp.map(function (p) { return p[1]; });
 if (Math.max.apply(null, xs) - Math.min.apply(null, xs) + 2 * K.margem > area.w || Math.max.apply(null, ys) - Math.min.apply(null, ys) + 2 * K.margem > area.h) continue;
 }
-d = montarGeral(def, trs, rede, ix, colunas, pavs, opcoes, fat[i]);
+d = montarGeral(def, trs, rede, ix, colunas, pavs, op, fat[i]);
 d.coube = !area || (d.w <= area.w && d.h <= area.h);
 if (d.coube) break;
+} return d; }
+d = acha(opcoes);
+if (area && arr(opcoes.planta).length) {
+var cheio = d, semP = {}, q0, sozinha, piso; for (q0 in opcoes) semP[q0] = opcoes[q0]; semP.planta = []; sozinha = acha(semP);
+piso = sozinha && sozinha.coube ? Math.max(KG_.fatorPeca, sozinha.mmPorM * KG_.perdaPlanta) : 0; d = cheio;
+if (piso && sozinha.mmPorM >= piso && !(cheio.coube && cheio.mmPorM >= piso)) {
+var bons = fat.filter(function (f) { return f >= piso && f <= sozinha.mmPorM; }), corta = {}, j, x; for (q0 in opcoes) corta[q0] = opcoes[q0]; corta.plantaEm = area;
+for (j = bons.length - 1; j >= 0; j--) { x = montarGeral(def, trs, rede, ix, colunas, pavs, corta, bons[j]); x.coube = x.w <= area.w && x.h <= area.h; if (x.coube) { d = x; break; } }
+}
 }
 if (d && !d.coube) d.avisos.push("O isométrico geral de " + def.nome.toLowerCase() + " não coube na área da folha nem no menor fator (" + d.mmPorM + " mm/m).");
 if (d) out.push(d);
@@ -41258,6 +41274,13 @@ ok = { x: x, y: y, b: b }; return true;
 }); });
 if (ok) { temNome[q.nome] = 1; T.push({ x: ok.x, y: ok.y + hh * 0.7, s: q.nome, h: K.hPeq, al: "C", box: ok.b, camada: "HID-TEXTO", tipo: "ambiente", trecho: "planta", cor: "#8a8f95" }); }
 });
+if (opcoes.plantaEm) {
+var dePl = function (l) { return l.tipo === "planta"; }, B = [Infinity, Infinity, -Infinity, -Infinity], inc = function (x, y) { B = [Math.min(B[0], x), Math.min(B[1], y), Math.max(B[2], x), Math.max(B[3], y)]; };
+L.forEach(function (l) { if (!dePl(l)) { inc(l.x1, l.y1); inc(l.x2, l.y2); } }); S.concat(T.filter(function (t) { return t.tipo !== "ambiente"; })).forEach(function (q) { if (q.box) { inc(q.box[0], q.box[1]); inc(q.box[2], q.box[3]); } });
+var gx = Math.max(0, (opcoes.plantaEm.w - 2 * K.margem - (B[2] - B[0])) / 2 - 0.5), gy = Math.max(0, (opcoes.plantaEm.h - 2 * K.margem - (B[3] - B[1])) / 2 - 0.5), J = [B[0] - gx, B[1] - gy, B[2] + gx, B[3] + gy];
+L = L.map(function (l) { return dePl(l) ? apara(l, J) : l; }).filter(function (l) { return l; });
+T = T.filter(function (t) { return t.tipo !== "ambiente" || (t.box[0] >= J[0] && t.box[2] <= J[2] && t.box[1] >= J[1] && t.box[3] <= J[3]); });
+}
 var m0 = enquadrar(L, S, T);
 return { id: def.id, titulo: "ISOMÉTRICO GERAL - " + def.nome, sistema: def.sistemas[0], sistemas: def.sistemas.slice(), geral: true, grupo: "GERAL", escalaTexto: "SEM ESCALA", mmPorM: k, w: m0.w, h: m0.h, linhas: L, textos: T, simbolos: S,
 caixas: T.map(function (t) { return { s: t.s, p: [[t.box[0], t.box[1]], [t.box[2], t.box[1]], [t.box[2], t.box[3]], [t.box[0], t.box[3]]] }; }), avisos: avisos, trechos: trs.map(function (t) { return t.id; }), trechosRotulados: rotulados,

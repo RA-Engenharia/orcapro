@@ -98,6 +98,7 @@
     s = s.replace(/(\spoints=")([^"]*)(")/, function (_, a, pts, c) {
       return a + pts.trim().split(/\s+/).map(function (q) { var v = q.split(","); return n3(parseFloat(v[0]) + dx) + "," + n3(parseFloat(v[1]) + dy); }).join(" ") + c;
     });
+    if (s.indexOf(' d="') > 0) s = s.replace(/(\sd=")([MLZ0-9 .,\-]*)(")/, function (_, a, d, c) { var i = 0; return a + d.replace(/-?\d+(?:\.\d+)?/g, function (v) { return n3(parseFloat(v) + (i++ % 2 ? dy : dx)); }) + c; });   /* caminho só de retas (M L Z): a peça real vista de frente (js/acsfolhas.js) */
     s = s.replace(/rotate\(([-0-9.e+]+) ([-0-9.e+]+) ([-0-9.e+]+)\)/, function (_, a, x, y) { return "rotate(" + a + " " + n3(parseFloat(x) + dx) + " " + n3(parseFloat(y) + dy) + ")"; });
     return s;
   }
@@ -164,6 +165,12 @@
     /* ⚠ FORMATO POR FOLHA (editor de folhas): areas[k] = { w, h } é a área útil da folha de número k (a que o usuário trocou de A2 para A1, por exemplo).
        A folha nasce com o tamanho dela; as demais, com o padrão. Cada folha leva a PRÓPRIA área (f.area): a ocupação e a posição fixada contam nela, não na do padrão. */
     function nova() { var k = folhas.length + 1, a = areas && areas[k] ? areas[k] : { w: W, h: H }, f = new Folha(a.w - 2 * margem + gap, a.h - 2 * margem + gap); f.area = { w: a.w, h: a.h }; folhas.push(f); return f; }
+    /* FOLHA POR ASSUNTO: o bloco com `tema` só entra em folha do mesmo tema. Quem o usuário fixou não decide o assunto da folha (ele pode ter posto um quadro na folha das plantas de propósito),
+       a não ser que só haja blocos fixados nela */
+    function doTema(f, tema) {
+      var auto = f.itens.filter(function (q) { return !q.fixo; }), L = auto.length ? auto : f.itens;
+      return !L.length || (auto.length ? L.every(function (q) { return q.it.tema === tema; }) : L.some(function (q) { return q.it.tema === tema; }));
+    }
     var fixos = itens.filter(function (it) { return it.fixo; }), livres = itens.filter(function (it) { return !it.fixo; });
     fixos.sort(function (a, b) { return a.fixo.folha - b.fixo.folha; });
     var soltos = [];
@@ -189,6 +196,7 @@
     lista.forEach(function (it) {
       var w = it.w + gap, h = it.h + gap, melhor = null, fi = -1;
       for (var i = 0; i < folhas.length; i++) {
+        if (it.tema != null && !doTema(folhas[i], it.tema)) continue;
         var p = folhas[i].melhor(w, h, modo); if (!p) continue;
         var mesmo = it.grupo && folhas[i].itens.some(function (q) { return q.it.grupo === it.grupo; }) ? 0 : 1;
         var chave = [mesmo, p.s1, p.s2];
@@ -222,7 +230,7 @@
      Devolve { folhas: [{ itens: [{ id, x, y, w, h, fixo }], ocupacao }], naoCabe, avisos, ocupacaoMedia } com as folhas numeradas pela ordem de série (as de bloco fixado ficam no número que o usuário deu). */
   function empacotar(blocos, area, opcoes) {
     var o = opcoes || {}, gap = o.gap != null ? o.gap : GAP, margem = o.margem != null ? o.margem : MARGEM, W = area.w, H = area.h;
-    var itens = arr(blocos).map(function (b, i) { return { id: b.id, w: b.w, h: b.h, grupo: b.grupo || null, ordem: b.ordem != null ? b.ordem : i, fixo: b.fixo && isFinite(b.fixo.folha) ? { folha: b.fixo.folha, x: num(b.fixo.x, 0), y: num(b.fixo.y, 0) } : null }; });
+    var itens = arr(blocos).map(function (b, i) { return { id: b.id, w: b.w, h: b.h, grupo: b.grupo || null, tema: b.tema != null ? b.tema : null, ordem: b.ordem != null ? b.ordem : i, fixo: b.fixo && isFinite(b.fixo.folha) ? { folha: b.fixo.folha, x: num(b.fixo.x, 0), y: num(b.fixo.y, 0) } : null }; });
     if (!itens.length) return { folhas: [], naoCabe: [], avisos: [], ocupacaoMedia: 0 };
     var melhor = null, melhorP = null;
     var cfg = [["area", "bssf", false], ["area", "bssf", true], ["altura", "bssf", false], ["largura", "bssf", false], ["lado", "bssf", false], ["area", "bl", false], ["altura", "bl", false], ["largura", "bl", true], ["serie", "bssf", false], ["serie", "bl", false], ["lado", "bl", true]];
@@ -295,7 +303,8 @@
   function compor(D, folha, blocos, area, opcoes) {
     var col = [], o = opcoes || {};
     var ordemLeitura = folha.itens.slice().sort(function (a, b) { return Math.abs(a.y - b.y) < 20 ? a.x - b.x : a.y - b.y; }), pos = {};
-    ordemLeitura.forEach(function (q, i) { pos[q.id] = i + 1; });
+    /* o.soDesenhos (padrão gráfico): quadro e detalhe não levam o círculo com número; contando com eles, a folha tinha um desenho só e o título dele era "05" */
+    var nLeit = 0; ordemLeitura.forEach(function (q, i) { var b0 = blocos[q.id]; pos[q.id] = o.soDesenhos ? (b0 && arr(b0.s).some(function (p) { return p.indexOf('data-titulo-numero="1"') > 0; }) ? ++nLeit : nLeit) : i + 1; });
     folha.itens.forEach(function (q) {
       var b0 = blocos[q.id]; if (!b0 || !b0.box) return;
       var b = o.numerar === false ? b0 : renumerar(b0, pos[q.id]);

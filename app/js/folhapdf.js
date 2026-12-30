@@ -225,25 +225,26 @@
     if (ctx.vps && !rotV) ctx.vps.push({ ix: i, b: b, vp: vp, ox: ox, oy: oy, k: k, svg: s, nuvens: sv.nuvens || [] });   /* vista girada: sem os pontos do PDF interativo (a posição seria a sem giro) */   /* PDF interativo: onde cada vista caiu no papel (mm) */
     return "<clipPath id=\"cvp" + i + "\"><rect x=\"" + n3(b.x) + "\" y=\"" + n3(b.y) + "\" width=\"" + n3(b.w) + "\" height=\"" + n3(b.h) + "\"/></clipPath>" +
       "<g clip-path=\"url(#cvp" + i + ")\">" + (rotV ? "<g transform=\"translate(" + n3(b.x + b.w / 2) + " " + n3(b.y + b.h / 2) + ")\"><g transform=\"rotate(" + rotV + ")\"><g transform=\"scale(" + (Math.round(k * 1e9) / 1e9) + ")\"><g transform=\"translate(" + n3(-(vb.x + vb.w / 2)) + " " + n3(-(vb.y + vb.h / 2)) + ")\">" + interiorSvg(s) + sobre + "</g></g></g></g></g>"
-        : "<g transform=\"translate(" + n3(ox) + " " + n3(oy) + ") scale(" + (Math.round(k * 1e9) / 1e9) + ")\">" + interiorSvg(s) + sobre + "</g></g>") + titulo(b, vp);
+        : "<g transform=\"translate(" + n3(ox) + " " + n3(oy) + ") scale(" + (Math.round(k * 1e9) / 1e9) + ")\">" + interiorSvg(s) + sobre + "</g></g>") + titulo(b, vp, ctx.norma, P, ctx.papel);
   }
-  function titulo(b, vp) {
+  function titulo(b, vp, norma, P, papel) {
     if (b.mostrarTitulo === false) return "";
+    var tm = P && P.tituloDoModelo ? P.tituloDoModelo(b, vp, norma, b.x, b.y + b.h + 1.5, papel) : null; if (tm) return tm.svg;   /* o título no jeito do modelo de vista pronto */
     var x0 = b.x, y0 = b.y + b.h + 1.5, nome = txt(b.tituloVista).toUpperCase(), SPM = SP(), w = SPM ? SPM.largura(nome, 3.528, true) : nome.length * 2;
     var esc3d = vp && vp.tipo === "3d" ? "SEM ESCALA (VISTA 3D)" : "ESC 1:" + b.escala;
     return "<circle cx=\"" + n3(x0 + 4) + "\" cy=\"" + n3(y0 + 4) + "\" r=\"3.8\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.25\"/>" +
-      "<text x=\"" + n3(x0 + 4) + "\" y=\"" + n3(y0 + 5.1) + "\" font-size=\"3.1\" text-anchor=\"middle\" font-weight=\"bold\" fill=\"#111\">" + esc(b.numeroDetalhe) + "</text>" +
+      "<text x=\"" + n3(x0 + 4) + "\" y=\"" + n3(y0 + (norma ? 5.28 : 5.1)) + "\" font-size=\"" + (norma ? 3.58 : 3.1) + "\" text-anchor=\"middle\" font-weight=\"bold\" fill=\"#111\">" + esc(b.numeroDetalhe) + "</text>" +
       "<text x=\"" + n3(x0 + 10) + "\" y=\"" + n3(y0 + 3.4) + "\" font-size=\"3.528\" font-weight=\"bold\" fill=\"#111\">" + esc(nome) + "</text>" +
       "<line x1=\"" + n3(x0 + 10) + "\" y1=\"" + n3(y0 + 4.5) + "\" x2=\"" + n3(x0 + 10 + w + 8) + "\" y2=\"" + n3(y0 + 4.5) + "\" stroke=\"#111\" stroke-width=\"0.5\"/>" +
-      "<text x=\"" + n3(x0 + 10) + "\" y=\"" + n3(y0 + 7.2) + "\" font-size=\"2.469\" fill=\"#111\">" + esc(esc3d) + "</text>";
+      "<text x=\"" + n3(x0 + 10) + "\" y=\"" + n3(y0 + (norma ? 7.9 : 7.2)) + "\" font-size=\"" + (norma ? 3.58 : 2.469) + "\" fill=\"#111\">" + esc(esc3d) + "</text>";
   }
   function quebrar(t, corpo, larg, neg) {
     var SPM = SP(), pal = txt(t).split(/\s+/), lin = [], at = "";
     pal.forEach(function (p) { var c = at ? at + " " + p : p; if (at && SPM.largura(c, corpo, neg) > larg) { lin.push(at); at = p; } else at = c; });
     if (at) lin.push(at); return lin;
   }
-  function blocoTexto(b, campos) {
-    var fs = b.alt > 0 ? b.alt / 0.716 : 2.822, s = "", P = global.Prancha;
+  function blocoTexto(b, campos, norma) {
+    var fs = norma ? Math.max(2.5, +b.alt || 0) / 0.716 : b.alt > 0 ? b.alt / 0.716 : 2.822, s = "", P = global.Prancha;
     var x = b.alinh === "centro" ? b.x + b.w / 2 : b.alinh === "direita" ? b.x + b.w : b.x;
     var extra = (b.alinh ? " text-anchor=\"" + (b.alinh === "centro" ? "middle" : "end") + "\"" : "") + (b.italico ? " font-style=\"italic\"" : "") + (b.fonte === "mono" ? " font-family=\"Courier, monospace\"" : "");
     (b.linhas || []).forEach(function (l, i) { if (l && campos && P && P.autotexto) l = P.autotexto(l, campos); if (l) s += "<text x=\"" + n3(x) + "\" y=\"" + n3(b.y + i * fs * 1.3 + fs * 1.0) + "\" font-size=\"" + n3(fs) + "\" fill=\"" + (/^#[0-9a-fA-F]{6}$/.test(b.cor || "") ? b.cor : "#111") + "\"" + (b.negrito ? " font-weight=\"bold\"" : "") + extra + ">" + esc(l) + "</text>"; });
@@ -274,7 +275,8 @@
     }
     return s;
   }
-  function blocoTabela(b) {
+  function letra() { return global.FolhaLetra || (typeof require === "function" ? require("./folhaletra.js") : null); }
+  function blocoTabela(b, norma) {
     var am = b.amostras && b.amostras.length ? b.amostras : null, wa = am ? Math.min(11, b.w * 0.4) : 0;
     var cab = b.cabecalho || [], nc = Math.max(cab.length, ((b.linhas || [])[0] || []).length, 1), rh = 3.4, s = "", y = b.y;
     /* ⚠ LARGURAS PELO TEXTO (17/12/2026): eram todas iguais (b.w ÷ colunas) e o nome longo da telha passava por cima da coluna
@@ -283,6 +285,20 @@
     var PRt = global.Prancha || (typeof require === "function" ? (function () { try { return require("./prancha.js"); } catch (eP) { return null; } })() : null);
     var med = SP() && SP().largura ? function (t, fs, ng) { return SP().largura(String(t), fs, !!ng); } : null;
     var cws = PRt && PRt.colunasTabela ? PRt.colunasTabela(b, b.w - wa, med) : null, xs = [], acc = b.x + wa;
+    if (norma && letra() && PRt && PRt.colunasTabela) {   /* norma nova: letra de 2,5 mm, a célula comprida quebra em linhas (a mesma conta da tela, js/pranchaui.js tabelaNorma) */
+      var T = letra().tabela(b, b.w - wa, PRt.colunasTabela, med), iL = -1;
+      T.linhas.forEach(function (l) {
+        var x = b.x + wa, bd = l.cab ? "#333" : "#999", fd = l.cab ? "#eef2f5" : "none"; if (!l.cab) iL++;
+        function caixa(x0, w) { return "<rect x=\"" + n3(x0) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(l.h) + "\" fill=\"" + fd + "\" stroke=\"" + bd + "\" stroke-width=\"0.2\"/>"; }
+        if (am) s += caixa(b.x, wa) + (l.cab ? "" : amostraPdf(am[iL], b.x + 1, y + 0.6, wa - 2, Math.min(l.h, 5) - 1.2));
+        l.cels.forEach(function (c, j) {
+          var cw = T.cws[j], esq = am && !l.cab, yt = y + (l.h - (c.length - 1) * T.passo) / 2 + T.corpo * 0.36;
+          s += caixa(x, cw) + c.map(function (t, i) { return t ? "<text x=\"" + n3(esq ? x + 0.8 : x + cw / 2) + "\" y=\"" + n3(yt + i * T.passo) + "\" font-size=\"" + T.corpo + "\" text-anchor=\"" + (esq ? "start" : "middle") + "\" fill=\"#111\"" + (l.cab ? " font-weight=\"bold\"" : "") + ">" + esc(t) + "</text>" : ""; }).join(""); x += cw;
+        });
+        y += l.h;
+      });
+      return s + (b.titulo ? "<text x=\"" + n3(b.x) + "\" y=\"" + n3(y + 4.5) + "\" font-size=\"3.528\" fill=\"#111\">" + esc(b.titulo) + "</text>" : "");
+    }
     for (var jc = 0; jc < nc; jc++) { var wj = cws ? cws[jc] : (b.w - wa) / nc; xs.push([acc, wj]); acc += wj; }
     function linha(cel, fundo, neg, bord, li) {
       if (am) {
@@ -305,9 +321,10 @@
     return s;
   }
   function coluna(P, pr, g) {
+    if (g.semColuna && g.notas && (pr.coluna || []).length) g = { coluna: g.notas, carimbo: { h: -2 }, letraNotas: g.letraNotas };   /* norma nova, carimbo no pé: as notas vão para a faixa à esquerda dele, como na tela */
     var k = g.coluna; if (!k || g.semColuna) return "";
     var altura = k.h - g.carimbo.h - 2; if (altura < 6) return "";
-    var fs = Math.max(5.6, Math.min(7.6, k.w / 28)) * 25.4 / 72, y = k.y + 1.6, s = "<line x1=\"" + n3(k.x) + "\" y1=\"" + n3(k.y) + "\" x2=\"" + n3(k.x) + "\" y2=\"" + n3(k.y + altura) + "\" stroke=\"#111\" stroke-width=\"0.35\"/>";
+    var fs = (g.letraNotas || Math.max(5.6, Math.min(7.6, k.w / 28))) * 25.4 / 72, y = k.y + 1.6, s = "<line x1=\"" + n3(k.x) + "\" y1=\"" + n3(k.y) + "\" x2=\"" + n3(k.x) + "\" y2=\"" + n3(k.y + altura) + "\" stroke=\"#111\" stroke-width=\"0.35\"/>";
     (pr.coluna || []).forEach(function (sec) {
       y += fs; s += "<text x=\"" + n3(k.x + 2.5) + "\" y=\"" + n3(y) + "\" font-size=\"" + n3(fs) + "\" font-weight=\"bold\" fill=\"#111\">" + esc(sec.titulo) + "</text>" +
         "<line x1=\"" + n3(k.x + 2.5) + "\" y1=\"" + n3(y + 0.4) + "\" x2=\"" + n3(k.x + 2.5 + (SP() ? SP().largura(sec.titulo, fs, true) : 10)) + "\" y2=\"" + n3(y + 0.4) + "\" stroke=\"#111\" stroke-width=\"0.15\"/>"; y += fs * 0.5;
@@ -364,18 +381,19 @@
     rec = rec || {}; dims = dims || {};
     /* ⚠ o P daqui é o PranchaUI (quem desenha o carimbo): os campos saem do motor (global.Prancha), senão o PDF leva "#folha" cru */
     var PRc = global.Prancha, campos = PRc && PRc.camposDoTexto ? PRc.camposDoTexto(pr, fl, rec.projeto, rec.empresa) : null;
-    var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, alfa: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl }, s = "";
-    s += "<rect x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\" fill=\"#fff\"/>";
+    var g = geo, Pp = g.papel, M = g.moldura, ctx = { n: 0, imagens: {}, alfa: {}, cfg: camCfg(camadas), cam: { usados: {}, atual: {}, dyn: { ordem: [], nomes: {}, off: {} } }, vps: [], inter: inter || null, pr: pr, fl: fl, norma: !!g.norma }, s = "";
+    ctx.papel = P.papelDaFolha ? P.papelDaFolha(fl, rec) : "#fff";
+    s += "<rect x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\" fill=\"" + ctx.papel + "\"/>";
     function desenharBloco(b, i) {
       if (b.tipo === "viewport") s += viewport(P, b, i, rec, ctx);
-      else if (b.tipo === "texto") s += blocoTexto(b, campos);
-      else if (b.tipo === "tabela") s += blocoTabela(b);
+      else if (b.tipo === "texto") s += blocoTexto(b, campos, ctx.norma);
+      else if (b.tipo === "tabela") s += blocoTabela(b, ctx.norma);
       else if (b.tipo === "desenho") {   /* B3: o desenho na folha — o MESMO SVG da tela (js/folhadesenho.js); a imagem entra pelo caminho das imagens do PDF */
         var FDp = global.FolhaDesenho || (typeof require === "function" ? require("./folhadesenho.js") : null);
-        if (FDp) s += FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
+        if (FDp) s += (ctx.norma && letra() ? function (q) { return letra().piso(q, 1).svg; } : String)(FDp.svg(b, { numeroRev: FDp.numeroRev(b, rec.projeto), imagem: function (bb, x, y, w, h) {
           var uriD = rec.imagens && rec.imagens[bb.chave]; if (!uriD) return "";
           var chD = "d" + i; ctx.imagens[chD] = uriD; return "<image data-im=\"" + chD + "\" data-fit=\"1\" x=\"" + n3(x) + "\" y=\"" + n3(y) + "\" width=\"" + n3(w) + "\" height=\"" + n3(h) + "\"/>";
-        } });
+        } }));
       }
       else if (b.tipo === "vista" || b.tipo === "imagem") {
         var uri = b.tipo === "vista" ? rec.vistas && rec.vistas[b.vistaId || b.origemVista] : rec.imagens && rec.imagens[b.chave];
@@ -387,12 +405,18 @@
       ctx.imagens.i0 = rec.imagens[fl.imagemInteira]; s += "<image data-im=\"i0\" x=\"0\" y=\"0\" width=\"" + Pp.w + "\" height=\"" + Pp.h + "\"/>";
       (fl.blocos || []).forEach(desenharBloco);   /* o que a pessoa pôs na folha gerada vai por cima, como na tela */
     } else {
-      s += "<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>";
+      var FNp = g.norma ? global.FolhaNorma || (typeof require === "function" ? require("./folhanorma.js") : null) : null;
+      if (!FNp) s += "<rect x=\"" + n3(M.x + 0.25) + "\" y=\"" + n3(M.y + 0.25) + "\" width=\"" + n3(M.w - 0.5) + "\" height=\"" + n3(M.h - 0.5) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.5\"/>";
+      var elN = FNp ? FNp.elementos(pr, fl, g, { empresa: rec.empresa }) : null; if (elN) s += "<g data-folha-norma=\"1\">" + FNp.svg(elN) + "</g>";   /* a guia de dobra inteira é só da tela: o svg() sem `editor` não a desenha */
       (fl.blocos || []).forEach(desenharBloco);
       s += coluna(P, pr, g) + carimbo(P, pr, fl, g, rec, ctx);
-      if (ctx.inter && ctx.inter.indice !== false && ctx.inter.comIndice) s += "<text x=\"20\" y=\"7.4\" font-size=\"2.6\" fill=\"#0b57a4\">Indice de folhas</text><line x1=\"20\" y1=\"8.2\" x2=\"" + n3(20 + (SP() ? SP().largura("Indice de folhas", 2.6, false) : 20)) + "\" y2=\"8.2\" stroke=\"#0b57a4\" stroke-width=\"0.15\"/>";
+      if (elN && elN.qr && elN.qr.noCarimbo) s += FNp.svgQr(elN.qr);
+      if (FNp) s += "<rect x=\"" + n3(M.x) + "\" y=\"" + n3(M.y) + "\" width=\"" + n3(M.w) + "\" height=\"" + n3(M.h) + "\" fill=\"none\" stroke=\"#111\" stroke-width=\"" + g.linhaQuadro + "\"/>";   /* por cima do carimbo: o fundo branco dele comia metade do traço */
+      var yL = FNp ? 4.2 : 7.4, xL = FNp ? FNp.vagaTopo(g, 22) : 20;   /* na norma nova a faixa de dentro da margem é dos números da malha */
+      if (ctx.inter && ctx.inter.indice !== false && ctx.inter.comIndice && xL >= 0) s += "<text x=\"" + xL + "\" y=\"" + yL + "\" font-size=\"2.6\" fill=\"#0b57a4\">Indice de folhas</text><line x1=\"" + xL + "\" y1=\"" + n3(yL + 0.8) + "\" x2=\"" + n3(xL + (SP() ? SP().largura("Indice de folhas", 2.6, false) : 20)) + "\" y2=\"" + n3(yL + 0.8) + "\" stroke=\"#0b57a4\" stroke-width=\"0.15\"/>";
       var PIx = global.PdfInterativo || (typeof require === "function" ? require("./pdfinterativo.js") : null);
-      if (ctx.inter && PIx && PIx.rodapeFolha) { ctx.rodape = PIx.rodapeFolha({ pr: pr, folha: fl }, g, ctx.inter); s += ctx.rodape.svg; }   /* QR + "Abrir em 3D (Prancha Viva)": só com a placa da obra publicada */
+      if (ctx.inter && PIx && PIx.rodapeFolha && !(FNp && (!FNp.dados().tipos[g.norma.tipo].qr || (elN.qr && g.norma.qr.destino === "modelo3d")))) {   /* projeto legal e PSCIP não levam QR; e com o QR do modelo 3D na coluna, um só basta */
+        ctx.rodape = PIx.rodapeFolha({ pr: pr, folha: fl }, g, ctx.inter); s += ctx.rodape.svg; }   /* QR + "Abrir em 3D (Prancha Viva)": só com a placa da obra publicada */
     }
     /* "caber" no quadro: troca x/y/width/height da imagem pelo retângulo contido, conforme as dimensões em pixel conhecidas */
     s = s.replace(/<image data-im="([^"]+)" data-fit="1" x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"\/>/g, function (_, ch, x, y, w, h) {

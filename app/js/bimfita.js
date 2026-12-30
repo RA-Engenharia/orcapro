@@ -248,7 +248,7 @@
     { nome: "Estilo e projeção", ids: ["estilo", "ceu", "materiais", "ultra", "ortogonal", "grade", "contorno-linhas", "caixa-corte"] }
   ];
   var ABA_VISTA = [
-    { nome: "Gráficos da vista", ids: ["modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
+    { nome: "Gráficos da vista", ids: ["visual-pronto", "modelos-vista", "vg-vista", "fx-filtros", "fx-linhas-finas", "fx-linhas-ocultas-exibir", "fx-linhas-ocultas-remover",
       "estilos-objeto"] },
     { nome: "Apresentação", ids: ["cena", "unreal", "render-fisico", "render-ia", "acabamento-ia", "galeria-ia", "apresentar-reforma"] },
     { nome: "Plantas e cortes", ids: ["fx-vista-3d", "planta-2d", "planta-nova", "planta-forro", "planta-estrutural", "corte-2d", "chamada-detalhe", "chamada-circular"] },
@@ -267,7 +267,7 @@
       "fx-interface"] }
   ];
   /* na Vista os botões são pequenos (3 por coluna): são ~60 comandos — fora estes, que são o que mais se usa */
-  var GRANDES_VISTA = { "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
+  var GRANDES_VISTA = { "visual-pronto": 1, "modelos-vista": 1, "vg-vista": 1, "render-fisico": 1, "cena": 1, "apresentar-reforma": 1, "fx-vista-3d": 1, "corte-2d": 1, "planta-2d": 1, "chamada-detalhe": 1,
     "nova-folha": 1, "posicionar-vista": 1, "fx-alternar-janelas": 1, "fx-fechar-inativas": 1, "fx-guia-vistas": 1, "lado-a-lado": 1, "fx-interface": 1,
     "home": 1, "orbita": 1, "voo": 1, "gerar-pranchas": 1, "estilo": 1 };
 
@@ -275,7 +275,7 @@
     { nome: "Construir", ids: ["parede", "piso", "rodape", "furo-laje", "componente", "acervo", "modelar-ia"] },
     { nome: "Tipo", ids: ["tipos-parede", "editar-tipo", "combinar"] },
     { nome: "Referência", ids: ["niveis", "nivel-atual", "eixo", "plano-trabalho"] },
-    { nome: "Circulação", ids: ["escada", "escada-u", "rampa", "guarda-corpo"] },
+    { nome: "Circulação", ids: ["esc-auto", "esc-folhas", "escada", "escada-u", "rampa", "guarda-corpo"] },
     { nome: "Esquadrias", ids: ["porta", "janela", "esq-auto", "esq-auditar", "esq-criterios"] },
     { nome: "Ambientes", ids: ["ambiente", "gerar-ambientes", "separador-ambiente", "identificador-ambiente", "esquema-cores"] },
     /* rodada 8 (12/12/2026): Mobiliário e Marmoraria foram para Acabamentos (o interior pronto) e Incêndio e acessibilidade para Analisar
@@ -351,7 +351,7 @@
         itens: ["hid-etq-todos", "hid-etq-faltam", "hid-etq-arrumar", "hid-etq-seta", "hid-etq-cf"] }] },
     /* 25/12/2026: o "Detalhe" (retângulo na planta → corte com chamadas, js/detalhecorte.js) não estava na lista e caía no "Mais painéis" */
     /* 27/12/2026: cálculos de climatização na janela única (js/ventui.js); fora da lista caíam no "Mais" */
-    { nome: "Ventilação", ids: ["vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
+    { nome: "Ventilação", ids: ["exa-auto", "vent-renovacao", "vent-exaustao", "vent-coifa", "vent-dutos", "vent-piso"] },
     { nome: "Verificar e documentar", ids: ["hid-detalhe", "verificar-sistemas", "desconexoes", "hid-equipar-auditar", "legenda-mep", "tabela-mep"] }
   ];
   /* 14/11/2026 — a ELÉTRICA ganhou aba própria (pedido do Rogério: a faixa única de Instalações não cabia e o "Mais painéis" a engolia).
@@ -483,7 +483,7 @@
     { nome: "Cortes no 3D", ids: ["planta", "corte"] },
     { nome: "Tempo e custo", ids: ["quatro-d", "tarefas4d", "curva-s", "seis-d"] },
     /* rodada 8: veio da Arquitetura — auditar incêndio e acessibilidade é verificação do projeto */
-    { nome: "Incêndio e acessibilidade", ids: ["inc-dados", "inc-lancar", "inc-auditar", "acs-auditar"] }
+    { nome: "Incêndio e acessibilidade", ids: ["proj-legal", "inc-dados", "inc-lancar", "inc-alarme", "inc-folhas", "inc-auditar", "acs-banheiro", "acs-folhas", "acs-auditar"] }
   ];
   var ABA_QUANTITATIVOS = [
     { nome: "Levantar", ids: ["qto", "insumos-modelo", "quant-ilustrado", "peso-total"] },
@@ -597,7 +597,10 @@
   var TECLA_FIXA = { "desfazer": "Ctrl+Z", "refazer": "Ctrl+Y", "fx-modificar": "Esc", "fx-excluir": "Delete", "medir": "M",
     "caixa-corte": "C", "fx-ocultar": "H", "fx-isolar": "I", "home": "F", "grade": "G", "atalhos": "?", "fx-copiar-area": "Ctrl+C", "fx-colar": "Ctrl+V" };
   /* atalhos de duas letras que este arquivo acrescenta (valem fora e dentro do modo de edição) */
-  var ATALHOS_FX = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista" };
+  /* 29/12/2026 (Rogério: "a mesma organização em tudo"): os pares que todo projetista já tem no dedo. Entram só onde o par estava livre (quem carrega antes ganha: _mapaTeclas) */
+  var ATALHOS_FX = { BX: "fx-caixa-selecao", TL: "fx-linhas-finas", RV: "fx-recuperar-vista",
+                     DR: "porta", WN: "janela", SB: "piso", CL: "pilar", GR: "eixo", LL: "niveis", TX: "p7-texto", DL: "p7-linha-detalhe",
+                     VG: "vg-vista", EH: "fx-ocultar", UG: "desagrupar", ZF: "home", PP: "fx-propriedades", KS: "atalhos" };
   /* ⚠ chave nova em 24/12/2026: as linhas finas nasciam LIGADAS e deixavam parede, hachura e cota com o mesmo traço ("tá feio, visibilidade melhor").
      Agora nascem desligadas, com as penas de cada coisa; quem ligar fica com elas ligadas. A chave antiga guardava o padrão velho, por isso não é lida */
   var CHAVE_FINAS = "orcapro:bim:linhas-finas2";
@@ -756,7 +759,7 @@
       }
       var it = itens ? itens[u] : null, nome = it ? (it.catNome || it.cat || "") : "";
       if (/equip|bomba|tanque|aquecedor|reservat/i.test(nome)) return { k: "pecas", rot: "Equipamentos" };
-      return { k: "geral", rot: nome || "Elemento" };
+      return { k: "geral", rot: /^flow ?storage/i.test(nome) ? "Equipamentos" : nome || "Elemento" };   /* equipamento sem palavra conhecida no nome saía com a classe crua do IFC na aba */
     },
     /* a categoria da seleção inteira (null sem seleção); "Vários" quando mistura */
     categoriaSelecao: function (uids) {

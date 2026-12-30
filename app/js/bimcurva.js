@@ -814,7 +814,7 @@
   function recalcLaje(BA, c) {
     var segs = segsContorno(c.contorno), B = BD(), Cp = pontosContorno(c.contorno), Cpo = Cp.map(function (q) { return { x: q[0], z: q[1] }; });
     var bons = [], avisos = [];
-    arr(c.furos).forEach(function (f, i) { var vf = BA.validarFuro(Cpo, f && f.pts, bons); if (vf.ok) bons.push({ pts: vf.pts.map(function (q) { return { x: r6(q[0]), z: r6(q[1]) }; }) }); else avisos.push("furo " + (i + 1) + " ignorado: " + vf.motivo); });
+    arr(c.furos).forEach(function (f, i) { var vf = BA.validarFuro(Cpo, f && f.pts, bons); if (vf.ok) { var fb = { pts: vf.pts.map(function (q) { return { x: r6(q[0]), z: r6(q[1]) }; }) }; if (f.de != null) fb.de = f.de; bons.push(fb); } else avisos.push("furo " + (i + 1) + " ignorado: " + vf.motivo); });
     c.furos = bons;
     var aC = Math.abs(B.areaContorno(segs)), aF = 0, per = B.perimetro(segs);
     bons.forEach(function (f) { aF += Math.abs(BA.areaSinal(f.pts.map(P))); per += BA.perimetro(f.pts.map(P)); });

@@ -13,7 +13,7 @@
  *                      leitura (A ≥ L²/2000, Anexo A).
  *   ORIENTAÇÃO         S1/S2 a 1,80 m nas paredes da ROTA (circulação e o ambiente da saída) até todo ponto da rota ficar a ≤ 15 m de percurso
  *                      de uma placa (6.1.3 b) — salvo a isenção do térreo com percurso < 15 m (6.1.3.5: "saída visível" a conferir).
- *   LUMINÁRIA          na rota e nos ambientes de permanência (fora sanitário, depósito e técnico): até todo ponto ficar a ≤ 7,5 m de uma
+ *   LUMINÁRIA          na rota e nos ambientes de permanência (fora sanitário, despensa e técnico de até 20 m²): até todo ponto ficar a ≤ 7,5 m de uma
  *                      luminária (critério RA de lançamento: garante os "15 m ponto a ponto" da IT 13 5.4 também nas rotas) e uma junto de cada porta de saída (NBR 10898:2023 5.1.2 a —
  *                      cópia não licenciada); a 2,30 m (critério RA), 30 V (IT 13 5.5). Lux e autonomia: PENDENTES (NBR 10898).
  * IDEMPOTENTE: o que já existe (de qualquer origem: extintor do Hidro, peça "extintor", placa/luminária posta à mão) conta para a cobertura;
@@ -52,12 +52,24 @@
   /* tipos de ambiente (js/esqregras.js) */
   var ROTA = { circulacao: 1, escada: 1 };
   var SEM_LUZ = { banheiro: 1, lavabo: 1, despensa: 1, tecnico: 1, poco: 1 };
+  /* ⚠ A dispensa é do CÔMODO PEQUENO (despensa, casa de máquinas). O nome "Depósito" cai no tipo "despensa": um galpão de 914 m² saía sem nenhuma luminária de emergência, e o
+     auditor, que usa a mesma lista, não reclamava (revisão 29/12/2026). Acima do limite o ambiente conta, seja qual for o nome. 20 m² é critério RA. */
+  var PEQUENO = 20;
+  function pequeno(a) { var s = num(a && a.area, 0); return s > 0 && s <= PEQUENO; }
+  function semLuz(a) { return !!(a && a.tipo && SEM_LUZ[a.tipo.id] && (a.tipo.id === "poco" || pequeno(a))); }
+  var SALAO = { area: 150, perto: 7.5, ganho: 20 };   /* critério RA */
   var MAX_CAND = 300;   /* teto de candidatos por cobertura (tempo de cálculo; não é norma) */
   var RISCO_ESPECIAL = /(casa de (maquinas|bombas|forca|caldeira)|gerador|subestacao|transformador|quadro de (forca|energia|baixa tensao)|sala eletrica|sala de quadros|telefonia|cabine)/;
 
-  function ehExtintor(fid, peca) { return /extintor/i.test(txt(fid)) || peca === "extintor"; }
+  /* o suporte/abrigo não é extintor; e o especial (espuma, classe D e K, sobre rodas) não cobre a distância do portátil ABC: contar um deles daria "coberto" sem estar */
+  function ehExtintor(fid, peca) { return (/extintor/i.test(txt(fid)) && !/^inc-extintor-(apoio|esp)$/.test(txt(fid))) || peca === "extintor"; }
 
   /* ---------------------------------------------------------------- LEITURA (lançador e auditor) */
+  function funcaoIT15(cod) {
+    var c = txt(cod).toUpperCase();
+    if (c === "E5" || c === "E6") return "equipamento"; if (c === "E12") return "piso"; if (c === "S17") return "pavimento"; if (c === "S3" || c === "S12" || c === "S13" || c === "S14") return "saida";
+    return /^S([1245678]|9|1[0156])$/.test(c) ? "orientacao" : "";
+  }
   function leitura(estado, avaliarFam, dados) {
     var E = EA(), G = GEO(), R = RG(), ESQ = ER(), L = E.leitura(estado, avaliarFam);
     function aval(f) { try { return typeof avaliarFam === "function" ? avaliarFam(f.famId, f.tipoId, f.inst) : null; } catch (e) { return null; } }
@@ -77,6 +89,9 @@
       base.amb = amb ? amb.id : null;
       if (ehExtintor(fid)) { base.alca = num(va.Altura_alca, null); base.baseExt = num(va.Base, null); base.cap = txt(va.Capacidade_extintora); base.agente = txt(va.Agente); base.classe = txt(va.Classe); L.extintores.push(base); }
       else if (fid === "inc-placa") { base.funcao = txt(va.Funcao); base.cod = txt(va.Codigo_simbolo); base.baseH = num(va.Altura_base, 1.8); base.larg = num(va.Largura, 0); base.alt = num(va.Altura, 0); base.leitura = num(va.Distancia_leitura, 4); base.areaMin = num(va.Area_minima, 0); L.placas.push(base); }
+      /* placa pelo CÓDIGO da IT 15 (família com os 63 códigos, 29/12/2026): o código é que diz a função. Só entram as que respondem às regras daqui (saída, rota,
+         pavimento, extintor, piso); proibição, alerta e mensagem não podem contar como "placa do extintor" só por estarem perto dele */
+      else if (fid === "inc-placa-it15") { var fnP = funcaoIT15(va.Codigo_simbolo); if (fnP) { base.funcao = fnP; base.cod = txt(va.Codigo_simbolo); base.baseH = num(va.Altura_base, 1.8); base.larg = num(va.Largura, 0); base.alt = num(va.Altura, 0); base.leitura = num(va.Distancia_leitura, 10); base.areaMin = num(va.Area_minima, 0); L.placas.push(base); } }
       else if (fid === "inc-luminaria" || /emergencia|emergência/i.test(fid)) { base.h = num(va.Altura_montagem, 2.3); base.tensao = num(va.Tensao_V, null); base.fluxo = num(va.Fluxo_lm, 0); L.luminariasEm.push(base); }
     });
     arr(estado && estado.instalacoes && estado.instalacoes.pecas).forEach(function (k) {
@@ -87,8 +102,13 @@
            da menor capacidade da IT 16 Tabela 1 e o auditor avisa com Corrigir "trocar pela familia inc-extintor" (revisao 27/10/2026) */
         cap: txt(k.capacidade) || R.capacidadeMinimaABC(), agente: "Pó ABC", classe: "ABC", peca: true, legado: !txt(k.capacidade) });
     });
-    /* SAÍDAS de cada pavimento: no mais baixo, as portas em parede EXTERNA (saída para o exterior); nos de cima, a escada */
-    L.saidas = {}; L.redes = {};
+    /* SAÍDAS de cada pavimento: no de acesso (o de cota mais perto de 0) e abaixo dele, as portas em parede EXTERNA; nos de cima, a escada.
+       ⚠ PORTA PARA FORA NUM PAVIMENTO ALTO NÃO É SAÍDA (revisão 29/12/2026): a porta da sacada contava, o percurso parava nela e um sobrado sem escada passava com
+       "2 saídas". Ela só vale quando a pessoa a marca como entrada (terreno em declive, passarela). As não contadas ficam em L.portasAltas, para a tela oferecer a marca.
+       ⚠ O pavimento 0 da lista pode ser o SUBSOLO: por isso L.acesso, e não "ip === 0", é quem diz qual é o térreo. */
+    L.saidas = {}; L.redes = {}; L.portasAltas = []; L.acesso = 0;
+    pavs.forEach(function (pv, ip) { if (Math.abs(num(pv.cota, 0)) <= Math.abs(num(pavs[L.acesso].cota, 0)) + 1e-9) L.acesso = ip; });
+    var marcadas = arr(dados && dados.entradasPrincipais).map(String), DEGRAU_ALTO = 1.5;   /* critério RA: até 1,50 m acima do piso de acesso, a porta ainda chega ao chão por degraus */
     pavs.forEach(function (pv, ip) {
       var s = [];
       L.vaos.forEach(function (v) {
@@ -97,16 +117,27 @@
         var dono = null, tr0 = null;
         L.ambientes.forEach(function (a) { a.trechos.forEach(function (tr) { if (!dono && tr.paredeId === v.parede && tr.vizinho == null && v.t >= tr.t0 - 0.05 && v.t <= tr.t1 + 0.05) { dono = a; tr0 = tr; } }); });
         if (!dono) return;
+        if (ip > L.acesso && num(pv.cota, 0) - num(pavs[L.acesso].cota, 0) > DEGRAU_ALTO && marcadas.indexOf(String(v.id)) < 0) { L.portasAltas.push({ id: v.id, v: v, pav: ip, amb: dono }); return; }
         var n = E.eixoN(w.rotY), dentroDir = [n[0] * tr0.lado, n[1] * tr0.lado], c = E.ptParede(w, v.t, 0);
-        s.push({ id: v.id, v: v, w: w, amb: dono, lado: tr0.lado, dirIn: dentroDir, centro: c, interno: add(c, dentroDir, w.espessura / 2 + 0.25), final: ip === 0 });
+        s.push({ id: v.id, v: v, w: w, amb: dono, lado: tr0.lado, dirIn: dentroDir, centro: c, interno: add(c, dentroDir, w.espessura / 2 + 0.25), final: ip === L.acesso });
       });
-      if (ip > 0) {
-        L.ambientes.forEach(function (a) { if (a.pav === ip && a.tipo.id === "escada") s.push({ id: "escada:" + a.id, amb: a, interno: [a.cx, a.cz], escada: true, final: false }); });
+      if (ip !== L.acesso) {
+        /* A saída do pavimento de cima é a escada que DESCE dele, no fim da subida (onde a pessoa pisa no 1º degrau), não o meio do desenho dela.
+           ⚠ A escada que só SOBE deste piso não é saída: sem isso um prédio de 3 pavimentos contava 2 saídas no do meio tendo uma escada só. No subsolo é o contrário: só vale a que sobe. No térreo nenhuma vale: descer para o subsolo não é fugir.
+           ⚠ O ambiente chamado "Escada" e a escada desenhada dentro dele são UMA saída: contar as duas escondia a falta da 2ª saída que a IT 08 pede. */
+        var desc = [], sobe = [], cota = num(pv.cota, 0);
         arr(estado && estado.caixas).forEach(function (c) {
           if (!c || c.tipo !== "escada" || !c.escada) return;
           var b = num(c.escada.par && c.escada.par.base, num(c.cy, 0) - num(c.altura, 0) / 2), d = num(c.escada.par && c.escada.par.desnivel, num(c.altura, 0));
-          if (Math.abs(b + d - num(pv.cota, 0)) < 0.35 || Math.abs(b - num(pv.cota, 0)) < 0.35) s.push({ id: "escada:" + c.id, interno: [num(c.cx, 0), num(c.cz, 0)], escada: true, final: false, caixa: c.id });
+          if (Math.abs(b + d - cota) < 0.35) desc.push({ c: c, p: pontaEscada(c, true) }); else if (Math.abs(b - cota) < 0.35) sobe.push({ c: c, p: pontaEscada(c, false) });
         });
+        var usa = ip > L.acesso ? desc : sobe;
+        L.ambientes.forEach(function (a) {
+          if (a.pav !== ip || a.tipo.id !== "escada") return;
+          if (usa.some(function (q) { return E.dentro([num(q.c.cx, 0), num(q.c.cz, 0)], a.pts); })) return;
+          s.push({ id: "escada:" + a.id, amb: a, interno: [a.cx, a.cz], escada: true, final: false });
+        });
+        usa.forEach(function (q) { s.push({ id: "escada:" + q.c.id, interno: q.p, escada: true, final: false, caixa: q.c.id }); });
       }
       L.saidas[ip] = s;
     });
@@ -125,6 +156,11 @@
        (INC_ENTRADA_PRINCIPAL_INFERIDA sobe de "info" para "aviso" quando há mais de uma porta externa).
      Pavimento que não é o de acesso (ex.: portão da garagem do subsolo) não ganha porta inferida. Só a principal leva a regra dos 10 m; as outras portas entram
      apenas na distância máxima a percorrer. */
+  /* onde se pisa: 30 cm antes do 1º degrau (embaixo) ou depois do último (em cima). Escada antiga, sem os lances guardados, fica com o meio da caixa */
+  function pontaEscada(c, topo) {
+    var L = arr(c.escada && c.escada.lances), l = topo ? L[L.length - 1] : L[0], p = num(c.escada && c.escada.calc && c.escada.calc.p, 0.28); if (!l) return [num(c.cx, 0), num(c.cz, 0)];
+    var t = topo ? Math.max(1, l.k - 1) * p + 0.3 : -0.3; return [l.x + Math.cos(l.ang) * t, l.z + Math.sin(l.ang) * t];
+  }
   function marcarPrincipais(L, dados) {
     var ids = arr(dados && dados.entradasPrincipais).map(String), acesso = null, melhor = Infinity;
     L.avisosEntrada = [];
@@ -163,7 +199,10 @@
     var areaUtil = area; area += areaPar;
     var ks = Object.keys(pavsCom).map(Number).sort(function (a, b) { return a - b; }), top = ks.length ? ks[ks.length - 1] : 0;
     var H = ks.length ? num(L.pavs[top].cota, 0) - num(L.pavs[ks[0]].cota, 0) : 0;
-    if (div) L.ambientes.forEach(function (a) { var q = R.populacao(div, { tipoId: a.tipo.id, area: a.area, nome: a.nome }); porAmb[a.id] = q; if (q.p == null) popPend = true; else pop += q.p; });
+    /* IT 08, nota C da Tabela 4: em apartamento de até 2 dormitórios a SALA conta como dormitório. O modelo não diz onde acaba um apartamento; pelo pavimento,
+       dormitórios ÷ salas de estar dá a média por apartamento, e até 2 a sala entra (lado seguro: mais gente). Sem isto um prédio de apartamentos de 1 quarto saía com metade das pessoas */
+    var nDorm = {}, nSala = {}; L.ambientes.forEach(function (a) { var t = a.tipo && a.tipo.id; if (t === "dormitorio" || t === "suite") nDorm[a.pav] = (nDorm[a.pav] || 0) + 1; else if (t === "sala_estar") nSala[a.pav] = (nSala[a.pav] || 0) + 1; });
+    if (div) L.ambientes.forEach(function (a) { var q = R.populacao(div, { tipoId: a.tipo.id, area: a.area, nome: a.nome, salaDorme: nDorm[a.pav] > 0 && nDorm[a.pav] <= 2 * (nSala[a.pav] || 0) }); porAmb[a.id] = q; if (q.p == null) popPend = true; else pop += q.p; });
     return { altura: H, area: area, areaUtil: areaUtil, areaParedes: areaPar, terrea: ks.length <= 1, populacao: div && !popPend ? pop : null, populacaoPend: popPend, porAmb: porAmb, pavimentos: ks };
   }
 
@@ -217,17 +256,22 @@
     existentes.forEach(function (q) { var p = q && q.p ? q.p : q, r = q && q.r != null ? Math.min(raio, q.r) : raio, d = G.distancias(Rd, [p], r); alvo.forEach(function (c) { if (d[c] <= r) cont[c]++; }); });
     var D = cands.map(function (c) { var cel = G.celula(Rd, c.dentro, 0.6); return cel ? G.distancias(Rd, [cel], raio) : null; });
     var esc = [], usados = {};
+    /* ⚠ SALÃO GRANDE (opc.salao): a peça vai na parede e o miolo fica fora do alcance dela. Sem este freio, cada volta punha mais uma luminária ao lado da outra para ganhar um fiapo de
+       piso: 73 num galpão de 914 m² (revisão 29/12/2026). Perto de outra (opc.salao.perto) só entra quem cobre pelo menos opc.salao.ganho m²; o miolo sai no aviso, para o teto. */
+    var S = opc.salao, postas = S ? existentes.map(function (q) { return q && q.p ? q.p : q; }) : [];
+    function fiapo(k, g) { return !!S && num(cands[k].amb && cands[k].amb.area, 0) > S.area && g * Rd.h * Rd.h < S.ganho && postas.some(function (p) { return dist(p, cands[k].dentro) < S.perto; }); }
     for (var volta = 0; volta < cands.length; volta++) {
       var falta = alvo.filter(function (c) { return !cont[c]; }); if (!falta.length) break;
       var mk = -1, mg = 0;
       for (k = 0; k < cands.length; k++) {
         if (usados[k] || !D[k]) continue;
         var g = 0; for (i = 0; i < falta.length; i++) if (D[k][falta[i]] <= raio) g++;
+        if (fiapo(k, g)) continue;
         if (opc.peso) g = g * opc.peso(cands[k]);
         if (g > mg + 1e-9) { mg = g; mk = k; }
       }
       if (mk < 0) break;
-      usados[mk] = 1; esc.push(cands[mk]);
+      usados[mk] = 1; esc.push(cands[mk]); if (S) postas.push(cands[mk].dentro);
       alvo.forEach(function (c) { if (D[mk][c] <= raio) cont[c]++; });
     }
     return { escolhidos: esc, descobertas: alvo.filter(function (c) { return !cont[c]; }) };
@@ -398,7 +442,7 @@
         var dSai = G.distancias(Rd, sai.map(function (s) { return s.interno; }).filter(Boolean)), mx = 0;
         Rd.lista.forEach(function (c) { if (ambPor[Rd.amb[c]] && isFinite(dSai[c])) mx = Math.max(mx, dSai[c]); });
         var isen = R.SIN.isencao();
-        if (ip === 0 && mx < isen.valor) avisos.push(nomePav + ": percurso máximo até a saída " + f2(mx) + " m < " + isen.valor + " m — isenção da sinalização de orientação no térreo (" + isen.fonte + "), se a saída for VISÍVEL de todos os pontos (confira).");
+        if (ip === L.acesso && mx < isen.valor) avisos.push(nomePav + ": percurso máximo até a saída " + f2(mx) + " m < " + isen.valor + " m — isenção da sinalização de orientação no térreo (" + isen.fonte + "), se a saída for VISÍVEL de todos os pontos (confira).");
         else if (rotaCel.length) {
           var raioO = Math.min(R.SIN.orientacao().valor, Math.sqrt(2000 * 0.40 * 0.20));   /* a placa de 0,40 × 0,20 m é legível até √(2000·A) = 12,6 m (IT 15 Anexo A): o espaçamento segue a legibilidade */
           var candsO = candidatos(L, est, aval, ip, function (a) { return ROTA[a.tipo.id] || sai.some(function (s) { return s.amb && s.amb.id === a.id; }); }, R.SIN.altura().valor, R.SIN.altura().valor + 0.20);
@@ -414,8 +458,8 @@
       /* ---------- LUMINÁRIAS DE EMERGÊNCIA */
       if (quer("luminaria") && K.exige.iluminacao.exige && !K.iluminacaoIsenta) {
         var lumEx = L.luminariasEm.filter(function (l) { return l.pav === ip; }).map(function (l) { return add(l.p, l.dir, 0.15); });
-        var alvoL = Rd.lista.filter(function (c) { var a = ambPor[Rd.amb[c]]; return a && !SEM_LUZ[a.tipo.id]; });
-        var hL = CRIT.alturaLuminaria.valor, candsL = candidatos(L, est, aval, ip, function (a) { return !SEM_LUZ[a.tipo.id]; }, hL - 0.10, hL + 0.05), novasL = [];
+        var alvoL = Rd.lista.filter(function (c) { var a = ambPor[Rd.amb[c]]; return a && !semLuz(a); });
+        var hL = CRIT.alturaLuminaria.valor, candsL = candidatos(L, est, aval, ip, function (a) { return !semLuz(a); }, hL - 0.10, hL + 0.05), novasL = [];
         /* 1) junto de cada porta de saída */
         sai.filter(function (s) { return s.v; }).forEach(function (s) {
           var tem = lumEx.concat(novasL.map(function (c) { return c.dentro; })).some(function (p) { return dist(p, s.interno) <= CRIT.pertoPorta.valor + 0.4; });
@@ -423,14 +467,14 @@
           var best = null, bd = Infinity; candsL.forEach(function (c) { var d = dist(c.P, s.centro); if (c.amb.id === s.amb.id && d < bd) { bd = d; best = c; } });
           if (best && bd <= CRIT.pertoPorta.valor + 0.6) novasL.push(best);
         });
-        var cobL = cobrir(Rd, alvoL, lumEx.concat(novasL.map(function (c) { return c.dentro; })), candsL, CRIT.raioLuminaria.valor);
+        var cobL = cobrir(Rd, alvoL, lumEx.concat(novasL.map(function (c) { return c.dentro; })), candsL, CRIT.raioLuminaria.valor, { salao: SALAO });
         novasL = novasL.concat(cobL.escolhidos);
         novasL.forEach(function (c) {
           var id = novoId("inc-lum"), pt = add(c.P, c.dir, 0.005), hM = Math.min(hL, num(c.amb.pe, 2.6) - 0.15);
           ops.push({ op: "familia", id: id, famId: "inc-luminaria", tipoId: "led30-2w", x: r4(pt[0]), y: r4(c.amb.base), z: r4(pt[1]), rotY: c.rotY, inst: { Altura_montagem: r4(hM) } });
           itens.push({ id: id, tipo: "luminaria", tipoId: "led30-2w", ambiente: c.amb.id, ambienteNome: c.amb.nome, altura: r4(hM), regras: ["IT 13 5.4: até 15 m entre pontos (lançado com todo ponto a ≤ " + f2(CRIT.raioLuminaria.valor) + " m — critério RA de lançamento)", "IT 13 5.5: abaixo de 2,5 m, 30 V", "NBR 10898:2023 5.1.2 a): junto de cada porta de saída (cópia não licenciada — conferir)"] });
         });
-        if (cobL.descobertas.length) avisos.push(nomePav + ": " + cobL.descobertas.length + " célula(s) sem luminária a ≤ " + f2(CRIT.raioLuminaria.valor) + " m — confira no auditor.");
+        if (cobL.descobertas.length) avisos.push(nomePav + ": " + cobL.descobertas.length + " célula(s) sem luminária a ≤ " + f2(CRIT.raioLuminaria.valor) + " m. Em salão largo o meio pede luminária no teto ou em pilar: lance à mão e confira no auditor.");
         if (novasL.length || lumEx.length) {
           var N10 = R.ILUM.nbr10898;
           pend.push({ codigo: "INC_ILUM_NBR10898", texto: "Iluminância (3 lx plano / 5 lx escada e desnível), autonomia (≥ " + N10.autonomiaMin_h.valor + " h), fluxo do bloco (≥ " + N10.fluxoBlocoMin_lm.valor + " lm) e comutação: NBR 10898 — a IT 13 da biblioteca (1ª ed., Portaria 5/2005) cita a NBR 10898/1999; edição adotada em MG: conferir; os números são da 2023 em cópia não licenciada: conferir no exemplar antes de afirmar \"atende\".", fonte: "CBMMG IT 13 (1ª ed., Portaria 5/2005); " + N10.norma + " " + N10.autonomiaMin_h.item + ", " + N10.iluminanciaPlano_lx.item + ", " + N10.fluxoBlocoMin_lm.item });
@@ -443,7 +487,7 @@
       resumo: { extintores: itens.filter(function (i) { return i.tipo === "extintor"; }).length, placas: itens.filter(function (i) { return i.tipo === "placa"; }).length, luminarias: itens.filter(function (i) { return i.tipo === "luminaria"; }).length } };
   }
 
-  var IncAuto = { marcarPrincipais: marcarPrincipais, leitura: leitura, sugerirDivisao: sugerirDivisao, aplicarDados: aplicarDados, medidasDoModelo: medidasDoModelo, candidatos: candidatos, naVarredura: naVarredura, cobrir: cobrir, gerar: gerar, CRIT: CRIT, ROTA: ROTA, SEM_LUZ: SEM_LUZ };
+  var IncAuto = { marcarPrincipais: marcarPrincipais, leitura: leitura, sugerirDivisao: sugerirDivisao, aplicarDados: aplicarDados, medidasDoModelo: medidasDoModelo, candidatos: candidatos, naVarredura: naVarredura, cobrir: cobrir, gerar: gerar, CRIT: CRIT, ROTA: ROTA, SEM_LUZ: SEM_LUZ, semLuz: semLuz, pequeno: pequeno };
   global.IncAuto = IncAuto;
   if (typeof module !== "undefined" && module.exports) module.exports = IncAuto;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

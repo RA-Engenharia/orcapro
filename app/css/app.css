@@ -2507,7 +2507,7 @@ input.cell.cell-erro { border-color: #dc2626 !important; background: rgba(220,38
 /* ---------- A cena passa por trás do topo e do menu lateral ----------
    A AURA é a foto da obra muito desfocada, fixa atrás da janela inteira.
    O topo e o menu lateral viram vidro SÓ quando a tela tem a cena
-   (`.app:has(.ov-cena)`): nas outras telas nada muda, e não há estado em
+   (`.app[data-mk-cena]`): nas outras telas nada muda, e não há estado em
    JS para ficar ligado por engano ao sair de Obras. Navegador sem `:has`
    fica com o topo e o menu de sempre.
    ⚠ o topo (z 20) e o menu (z 15) pintam POR CIMA da aura, que mora dentro
@@ -2523,14 +2523,14 @@ input.cell.cell-erro { border-color: #dc2626 !important; background: rgba(220,38
    tools/test-obravitrine.js, que lê estes valores daqui e refaz a conta. */
 .ov-aura img { width: 100%; height: 100%; object-fit: cover; filter: blur(30px) saturate(1.3) brightness(.66); transform: scale(1.15); opacity: 0; transition: opacity .8s var(--ease); }
 .ov-aura img.on { opacity: 1; }
-.app:has(.ov-cena) > .topbar {
+.app[data-mk-cena] > .topbar {
   background: linear-gradient(180deg, rgba(8,20,33,.62), rgba(8,20,33,.58));
   -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
   box-shadow: 0 1px 0 rgba(255,255,255,.08);
 }
-.app:has(.ov-cena) > .topbar::after { opacity: .45; }
-.app:has(.ov-cena) > .topbar .logo small { opacity: .86; }
-.app:has(.ov-cena) > .sidebar {
+.app[data-mk-cena] > .topbar::after { opacity: .45; }
+.app[data-mk-cena] > .topbar .logo small { opacity: .86; }
+.app[data-mk-cena] > .sidebar {
   background: linear-gradient(180deg, rgba(8,20,33,.62) 0%, rgba(8,20,33,.68) 45%, rgba(8,20,33,.76) 100%);
   -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
   box-shadow: 1px 0 0 rgba(255,255,255,.08);
@@ -6006,13 +6006,13 @@ html table.tbl.tbl-nt tr.nt-lanc > td { padding: 0; background: var(--surface-2)
 .selo-versao[data-ocupado] { cursor: progress; opacity: .6; }
 html[data-visual="nova"] .selo-versao[data-pronta] .sv-ic { color: var(--aco, #2d6a9c); }
 html[data-visual="nova"][data-tema="dark"] .selo-versao[data-pronta] .sv-ic { color: var(--aco-claro, #7db4e6); }
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .selo-versao { color: #fff; }
-html[data-visual="nova"] .app:has(.ov-cena) > .topbar .selo-versao[data-pronta] .sv-ic { color: #9fd0ff; }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .selo-versao { color: #fff; }
+html[data-visual="nova"] .app[data-mk-cena] > .topbar .selo-versao[data-pronta] .sv-ic { color: #9fd0ff; }
 /* janela destacada (body.modo-janela esconde a barra de cima): o selo flutua no canto, bem quieto */
 .selo-versao.selo-flutuante { position: fixed; right: 8px; bottom: 6px; z-index: 90; min-height: 24px; padding: 2px 8px; color: var(--texto, #334155); background: var(--surface, #fff); border-color: var(--linha, #cbd5e1); opacity: .7; }
 .selo-versao.selo-flutuante:hover, .selo-versao.selo-flutuante[data-pronta] { opacity: 1; }
 /* sem duplicar: se a barra de status do BIM (fora do foco) ou a barra de cima aparecer depois, o flutuante se esconde (js/autoupdate.js também o retira) */
-body:has(.bim-revit:not([data-rv-foco="1"]) .rv-status .selo-versao) .selo-versao.selo-flutuante, body:has(#topbar .selo-versao):not(.modo-janela):not(.modo-bim3d) .selo-versao.selo-flutuante { display: none; }
+body[data-mk-selo][data-mk-selo][data-mk-selo][data-mk-selo] .selo-versao.selo-flutuante, body[data-mk-selotopo]:not(.modo-janela):not(.modo-bim3d) .selo-versao.selo-flutuante { display: none; }
 @media (max-width: 420px) { .topbar .selo-versao { padding: 3px 5px; font-size: 11px; } }
 
 /* ============================================================ INDISPONÍVEL (24/12/2026)
@@ -6144,8 +6144,8 @@ html .nc[data-nc] { --nc-ok: #00753a; --nc-atencao: #7d5b00; --nc-falha: #b3261e
    ⚠ Duas regras de propósito: WebView sem :has descarta a LISTA inteira de
    seletores, e o escuro do app perdia as cores junto (OK a 2,8:1). */
 html[data-tema="dark"] .nc[data-nc] { --nc-ok: #1fbf64; --nc-atencao: #ffd21a; --nc-falha: #ff8f80; }
-html:has(.bim-revit[data-rv-tema="escuro"]) body > .jn-janela .nc[data-nc],
-html:has(.bim-revit[data-rv-tema="escuro"]) body > .nc-veu .nc[data-nc] { --nc-ok: #1fbf64; --nc-atencao: #ffd21a; --nc-falha: #ff8f80; }
+html[data-mk-esc][data-mk-esc] body > .jn-janela .nc[data-nc],
+html[data-mk-esc][data-mk-esc] body > .nc-veu .nc[data-nc] { --nc-ok: #1fbf64; --nc-atencao: #ffd21a; --nc-falha: #ff8f80; }
 
 html .nc[data-nc] .nc-topo { flex-wrap: nowrap; align-items: stretch; padding-bottom: 0; }
 html .nc[data-nc] .nc-abas { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 0; overflow-x: auto; scrollbar-width: none; }
@@ -6204,30 +6204,30 @@ html .nc[data-nc] .nc-tab tr.nc-atencao td:first-child, html .nc[data-nc] .nc-ta
  * ficava com uma palavra por linha e o "Rejeitar" saía da tela em 1440 px.
  * ===================================================================== */
 /* o `.num` do seletor vence o nowrap de `.mod-sec table.tbl td.num` */
-.mod-sec table.tbl td.num:has(> [data-gacao="doc-compra"]), table.tbl td:has(> [data-gacao="doc-compra"]) { white-space: normal; min-width: 150px; }
-table.tbl td:has(> [data-gacao="doc-compra"]) > .btn { margin: 2px 0; }
-table.tbl:has([data-gacao="doc-compra"]) td:first-child { white-space: nowrap; }
-table.tbl:has([data-gacao="doc-compra"]) td:nth-child(4) { min-width: 150px; }
-table.tbl:has([data-gacao="doc-compra"]) th, table.tbl:has([data-gacao="doc-compra"]) td { padding-left: 10px; padding-right: 10px; }
+.mod-sec table.tbl td.num[data-mk-compra], table.tbl td[data-mk-compra] { white-space: normal; min-width: 150px; }
+table.tbl td[data-mk-compra] > .btn { margin: 2px 0; }
+table.tbl[data-mk-compra] td:first-child { white-space: nowrap; }
+table.tbl[data-mk-compra] td:nth-child(4) { min-width: 150px; }
+table.tbl[data-mk-compra] th, table.tbl[data-mk-compra] td { padding-left: 10px; padding-right: 10px; }
 
 /* escuro: as cores escritas no style= pelo js/gestao.js e js/compraslinha.js
    são as do claro e davam 3,2 a 3,4:1. Mudou a cor lá, mude aqui. */
 [data-tema="dark"] table.tbl [data-gacao="rejeitar-compra"] { color: var(--vermelho) !important; }
-[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#15803d"] { color: var(--verde) !important; }
-[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#b45309"] { color: var(--amarelo) !important; }
-[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#dc2626"] { color: var(--vermelho) !important; }
-[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#2563eb"] { color: #8ab4ff !important; }
-[data-tema="dark"] table.tbl:has([data-gacao="doc-compra"]) td > span[style*="color:#64748b"] { color: var(--texto-fraco) !important; }
+[data-tema="dark"] table.tbl[data-mk-compra] td > span[style*="color:#15803d"] { color: var(--verde) !important; }
+[data-tema="dark"] table.tbl[data-mk-compra] td > span[style*="color:#b45309"] { color: var(--amarelo) !important; }
+[data-tema="dark"] table.tbl[data-mk-compra] td > span[style*="color:#dc2626"] { color: var(--vermelho) !important; }
+[data-tema="dark"] table.tbl[data-mk-compra] td > span[style*="color:#2563eb"] { color: #8ab4ff !important; }
+[data-tema="dark"] table.tbl[data-mk-compra] td > span[style*="color:#64748b"] { color: var(--texto-fraco) !important; }
 
 /* =====================================================================
  * NativBIM no celular: título e seletor de obra tomavam 1/4 da tela antes
  * do modelo. Título menor, rótulo some (a 1ª opção já diz "sem cronograma").
  * ===================================================================== */
 @media (max-width: 600px) {
-  .tela-head:has([data-gacao="bim-troca-obra"]) { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
-  .tela-head:has([data-gacao="bim-troca-obra"]) h1 { font-size: 0; flex: 0 0 auto; }
-  .tela-head:has([data-gacao="bim-troca-obra"]) h1 svg { width: 22px; height: 22px; }
-  .tela-head:has([data-gacao="bim-troca-obra"]) .tela-acoes { flex: 1 1 0; min-width: 0; margin: 0; }
-  .tela-head:has([data-gacao="bim-troca-obra"]) .tela-acoes .muted { display: none; }
-  .tela-head:has([data-gacao="bim-troca-obra"]) select { width: 100%; max-width: none !important; }
+  .tela-head[data-mk-obra] { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
+  .tela-head[data-mk-obra] h1 { font-size: 0; flex: 0 0 auto; }
+  .tela-head[data-mk-obra] h1 svg { width: 22px; height: 22px; }
+  .tela-head[data-mk-obra] .tela-acoes { flex: 1 1 0; min-width: 0; margin: 0; }
+  .tela-head[data-mk-obra] .tela-acoes .muted { display: none; }
+  .tela-head[data-mk-obra] select { width: 100%; max-width: none !important; }
 }
