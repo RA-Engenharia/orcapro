@@ -1,0 +1,53 @@
+# Monta os 4 arquivos de uma versao fora do PC (pedido 278; autorizado pelo Rogerio em 30/12/2026).
+# O codigo vem do repositorio fechado por uma chave que SO LE. ⚠ Este repositorio e aberto: nada do codigo vai para registro nem para "artifact";
+# a saida e um release em RASCUNHO, que ninguem de fora ve. Quem confere e publica e o roteiro do PC.
+name: montar-versao
+on:
+  workflow_dispatch:
+    inputs:
+      versao: { description: "ex. 1.2.672", required: true }
+      commit: { description: "commit inteiro do master", required: true }
+      prova: { description: "arquivo novo que tem de estar nos pacotes, ex. js/x.js", required: true }
+permissions: { contents: write }
+concurrency: { group: montar-versao }
+jobs:
+  montar:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env: { V: "${{ inputs.versao }}", C: "${{ inputs.commit }}", PROVA: "${{ inputs.prova }}", ORCAPRO_FORA_DO_MASTER: "1", TEMP: 'D:\t', TMP: 'D:\t' }
+    steps:
+      - shell: bash
+        run: |
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$C" =~ ^[0-9a-f]{40}$ && "$PROVA" =~ ^[A-Za-z0-9_./-]+$ ]] || { echo "entrada invalida"; exit 1; }
+          mkdir -p /d/t && git config --global core.autocrlf true && git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with: { repository: RA-Engenharia/orcapro-app, ref: "${{ inputs.commit }}", ssh-key: "${{ secrets.ORCAPRO_APP_LEITURA }}", persist-credentials: false, path: app }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $o = "${env:ProgramFiles(x86)}\Inno Setup 6"
+          if (-not (Test-Path "$o\ISCC.exe")) { choco install innosetup -y --no-progress | Select-Object -Last 2 }
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs" | Out-Null
+          Copy-Item $o "$env:LOCALAPPDATA\Programs\Inno Setup 6" -Recurse
+      - name: pacotes e instalador
+        shell: powershell
+        run: |
+          cd app
+          $s = "$env:GITHUB_WORKSPACE\saida"
+          ./empacotar-cliente.ps1 -Uf MG -Versao $env:V -Update -SemLanding -OutDir $s > "$env:GITHUB_WORKSPACE\r1.txt"
+          ./empacotar-cliente.ps1 -Uf MG -Versao $env:V -SemLanding -OutDir $s > "$env:GITHUB_WORKSPACE\r2.txt"
+          if (-not (Test-Path "$s\OrcaPRO-IA-Instalador-v$env:V.exe")) { throw "sem instalador" }
+      - name: mac, estrutura e prova
+        shell: bash
+        run: |
+          python app/nuvem/mac.py saida/OrcaPRO-IA-MG-v$V.zip saida/OrcaPRO-IA-MAC-v$V.tar.gz
+          python app/nuvem/estrutura.py saida/*.zip
+          for z in MG update; do python -c "import sys,zipfile;n=[x.replace(chr(92),'/') for x in zipfile.ZipFile(sys.argv[1]).namelist()];sys.exit(0 if any(x.endswith(sys.argv[2]) for x in n) else 'ERRO: a prova nao esta no pacote')" saida/OrcaPRO-IA-$z-v$V.zip "$PROVA"; done
+      - name: release em rascunho
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "v$V" -R "$GITHUB_REPOSITORY" --draft --target main --title "OrçaPRO $V" --notes "montando" saida/OrcaPRO-IA-Instalador-v$V.exe saida/OrcaPRO-IA-MAC-v$V.tar.gz saida/OrcaPRO-IA-MG-v$V.zip saida/OrcaPRO-IA-update-v$V.zip > /dev/null
+          echo ok
