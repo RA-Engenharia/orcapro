@@ -150,10 +150,12 @@
       }
     });
     /* a caixa de embutir do ponto anda com ele: a que a rede liga por ela e a "<ponto>-cx" do lançamento */
+    var EM = dep("EleManual", "./elemanual.js");
+    function ficaNaParede(pid) { return !!(EM && EM.serveOutra && porP[pid] && /^caixa_4x/.test(txt(porP[pid].peca)) && EM.serveOutra(estado, avaliarFam, porP[pid], MF)); }   /* 30/12/2026: a caixa que serve outra peça parada não sai do lugar */
     Object.keys(MF).forEach(function (fid) {
       if (!ehPontoEle(MF[fid].famId)) return;
-      R0.ligacoes.forEach(function (l) { if (l.pelaCaixa && String(l.famInst) === fid && porP[l.pelaCaixa]) MP[l.pelaCaixa] = 1; });
-      if (porP[fid + "-cx"]) MP[fid + "-cx"] = 1;
+      R0.ligacoes.forEach(function (l) { if (l.pelaCaixa && String(l.famInst) === fid && porP[l.pelaCaixa] && !ficaNaParede(l.pelaCaixa)) MP[l.pelaCaixa] = 1; });
+      if (porP[fid + "-cx"] && !ficaNaParede(fid + "-cx")) MP[fid + "-cx"] = 1;
     });
     if (!Object.keys(M).length && !Object.keys(MP).length && !Object.keys(MF).length && !nos.length && !opts.seguir) return falha("Nada para arrastar: selecione um tubo, uma conexão ou uma caixa.");
     /* --- o que é FIXO na ponta de um trecho (pela rede de antes) */

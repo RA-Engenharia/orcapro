@@ -789,14 +789,16 @@
       if (sub === "familia" && r && this._familiaHospedada()) this._desenharVao(id, caminho, r, t, el, u);
       if (sub === "familia") this._desenharSetas(id, g, u);
       /* o snap: marcador + guias */
-      if (r && r.sn && r.sn.tipo) {
+      /* ÍMÃ DA PAREDE (29/12/2026, js/biminstcolocar.js): com a peça pregada na parede, o encaixe geral ("Grade", "Prolongamento") não manda nada — sem marcador, guia nem nome */
+      var CO = global.BimInstColocar, ima = !!(CO && CO.tela && CO.tela.engatado && CO.tela.engatado());
+      if (!ima && r && r.sn && r.sn.tipo) {
         (r.sn.guias || []).forEach(function (gu) { caminho([gu.a, gu.b], "pm-guia"); });
         this._marcador(el, r.sn.tipo, r.p, 6 * u, g);
       }
       if (r && !r.vao) { el("line", { x1: r6(r.p.x - 9 * u), y1: r6(r.p.z), x2: r6(r.p.x + 9 * u), y2: r6(r.p.z), "class": "pm-mira" }); el("line", { x1: r6(r.p.x), y1: r6(r.p.z - 9 * u), x2: r6(r.p.x), y2: r6(r.p.z + 9 * u), "class": "pm-mira" }); }
       if (!(sub === "inst" && t && t.p1 && r && this._tuboCfg())) this._tuboLimpar(c);   /* sem traço em curso: a prévia do tubo sai */
-      this._rotulo(id, r);
-      this._rotuloSnap(id, r);
+      this._rotulo(id, ima ? null : r);
+      this._rotuloSnap(id, ima ? null : r);
     },
     /* o núcleo da parede da ferramenta: [w da face externa, w da face interna], medidos do meio da espessura; null = parede sem camadas */
     _faixaNucleo: function (esp) {

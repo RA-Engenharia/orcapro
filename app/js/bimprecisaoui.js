@@ -1428,6 +1428,14 @@
         mover: function (e) {
           if (!ativo()) return false;
           pendurar();
+          /* ÍMÃ DA PAREDE (29/12/2026, js/biminstcolocar.js): a peça já está pregada na face; o encaixe geral ("extensão · cota do piso")
+             ficava no cursor, longe dela, e a pessoa achava que era ali que ia cair */
+          var TI = global.BimInstColocar && global.BimInstColocar.tela;
+          if (TI && TI.engatado && TI.engatado()) {
+            api.marcaEsconder(); limparGrupo(grp); caixaEsconder(); etq.style.display = "none";
+            pr.ult = null; pr.ultE = { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey, pointerType: e.pointerType };
+            return true;
+          }
           if (!edit.sub) { if (!pr.cotasTmp.length) api.marcaEsconder(); return true; }
           if (edit.sub === "apagar" || edit.sub === "anotar") return false;   /* elas não usam ponto do plano: o de sempre */
           if (edit.sub === "familia") {

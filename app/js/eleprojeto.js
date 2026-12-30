@@ -11,7 +11,7 @@
  *
  *   EleProjeto.gerar({ ops | estado, avaliarFam, criterios, ambientes?, loteId? })
  *     → { ok, motivo?, lote (UM lote; null se nada a mudar), ops, passos[{id, rotulo, ops, mudou}], relatorio, avisos[], pendencias[] }
- *     tracado: "teto" | "parede" (29/12/2026, #244 — js/eleparede.js); sem ele, a opção gravada no quadro, e pelo teto no projeto novo. As duas lado a lado, com números: js/eleopcoes.js
+ *     tracado: "teto" | "parede" (29/12/2026, #244 — js/eleparede.js); sem ele, a opção gravada no quadro; no projeto novo, o mais barato ponto a ponto (js/elecircuitos.js peloCusto). As duas lado a lado, com números: js/eleopcoes.js
  *   EleProjeto.relatorio(estado, avaliarFam, criterios) → o relatório do que está no modelo (sem mudar nada)
  *
  * IDEMPOTENTE: depois de cada passo o estado é refeito com as ops (BimEdit.aplicar) e o passo só entra no lote se mudou o estado

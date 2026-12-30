@@ -989,7 +989,9 @@
   }
   /* o ramal exclusivo e a descida da válvula ficam na BITOLA DA VÁLVULA (catálogo): o cálculo verifica e não reduz
      (reduzir para DE 40 deixava a válvula de 1 1/2" ligada num tubo menor que a rosca dela) */
-  function travados(ops) { var o = []; achatar(ops).forEach(function (x) { if (x.kit != null && x.op === "trecho" && (x.kitParte === "valvula" || x.kitParte === "descida")) { o.push(x.id); o.push(x.id + "b"); } }); return o; }
+  /* dnPressao: o tubo que cresceu para dar pressão sem subir a caixa (js/hidsemsubir.js) — o cálculo seguinte não o devolve ao DN de antes */
+  /* ⚠ o DN de pressão vale para o tubo de HOJE: Traçar de novo recria os mesmos ids, e a marca do tubo que saiu travava o novo no DN de antes (a bomba ficava sem pressão na entrada) */
+  function travados(ops) { var o = [], pr = {}; achatar(ops).forEach(function (x) { if (x.id != null && (x.op === "trecho" || x.op === "instAlterar" && x.dn != null || x.op === "apagar")) { if (x.dnPressao) pr[x.id] = 1; else delete pr[x.id]; } if (x.kit != null && x.op === "trecho" && (x.kitParte === "valvula" || x.kitParte === "descida")) { o.push(x.id); o.push(x.id + "b"); } }); Object.keys(pr).forEach(function (id) { o.push(id); }); return o; }
   /* FRENTE H8 (21/10/2026): as SAÍDAS LIVRES da caixa d'água (js/hidbarrilete.js — extravasor, limpeza, ventilação do barrilete,
      espera do alimentador da boia e o respiro do boiler) também saem do cálculo: não são rede pressurizada a jusante da saída (o
      HidAF avisaria "trechos sem ligação com a alimentação" e a ventilação seria um ramal sem consumo) */

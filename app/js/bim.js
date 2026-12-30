@@ -8815,6 +8815,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
        handler: nem preview de parede, nem o hover normal do snap. */
     if (S._lupaMover && S._lupaMover(e)) return;
     if (S._colocar) S._colocar.mover(e);   /* COLOCAÇÃO (js/biminstcolocar.js): a peça translúcida segue o cursor antes do clique */
+    /* ELETRODUTO À MÃO (js/biminstui.js): sobre a outra caixa, a rota por cima / pela parede no lugar do tubo reto */
+    if (S.edit && S.edit.on && S.edit.sub === 'inst' && S.edit.p1 && window.BimInstUI && BimInstUI.eleMover && BimInstUI.eleMover(e)) { editPreviewLimpar(); return; }
     if (S._p2d && S._p2d.mover(e)) return;   /* P2-D: o realce da região do Ambiente antes do clique (js/bimambienteui.js) */
     if (S._p3) S._p3.mover(e);   /* P3: a linha de prévia do telhado/fundação (js/bimp3ui.js) — os snaps seguem */
     if (S._cot && S._cot.mover(e)) return;   /* COTAS: a ferramenta de cota no 3D — encaixe, prévia elástica e o valor antes do clique (js/bimcotasui.js) */
@@ -11336,7 +11338,8 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     var els = S.elementos || [];
     if (_elUid.arr !== els || _elUid.n !== els.length) { _elUid = { n: els.length, arr: els, mapa: {} }; for (var i = 0; i < els.length; i++) _elUid.mapa[els[i].uid] = els[i]; }
     var el = _elUid.mapa[(ud.mid != null ? ud.mid : S.modelID) + ':' + ud.expressID];
-    var nm = String((el && (el.familia || el.nome || el.tipo)) || ud.tipo || '');
+    var fm = el && el.familia; if (fm && typeof fm === 'object') fm = fm.nome || fm.rotulo || '';   /* família colocada guarda um objeto aqui: a etiqueta dizia "centro · [object Object]" */
+    var nm = String((el && (fm || el.nome || el.tipo)) || ud.tipo || '');
     return nm.length > 30 ? nm.slice(0, 29) + '…' : nm;
   }
   function mostrarSnapMarca(sn) {
@@ -16570,6 +16573,11 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       if (s.interno) m.userData.sem2d = true;   /* peça INTERNA da família (sifão, cesto da caixa de gordura): só no 3D — a planta mostrava o miolo pela tampa */   /* PISCINA: translúcida, fora do desenho 2D */
       out.push(m);
     });
+    /* CAIXA 4×2 / 4×4 SEM ESPELHO À VISTA (30/12/2026): a boca na face, na peça E na família posta (o corpo fica dentro da parede) */
+    if (av.mep && /^caixa_4x/.test(String(av.mep.peca || '')) && av.caixa && window.BimInstUI && BimInstUI._bocaCaixa) {
+      var metalB = /^metal/i.test(String((av.valores && av.valores.Material_caixa) || ''));
+      BimInstUI._bocaCaixa({ material: metalB ? 'metalica' : 'pvc', y: inst.y }, av.caixa, inst.x, inst.z, inst.rotY || 0, THREE).forEach(function (mb) { if (matSobre) mb.material = matSobre; out.push(mb); });
+    }
     /* FAMIMPORT: a planta usa as LINHAS DE PLANTA da família (giro da porta, folha da janela) no lugar da malha —
        vão no mundo, na 1ª malha; as outras só se escondem do corte da planta (vista2d) */
     if (av.linhasPlanta && av.linhasPlanta.length && out.length) {
@@ -16923,6 +16931,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   };
   function editTuboPrev(p1, p) {
     var TP = window.BimTuboPrevia, U = window.BimInstUI, I = window.BimInst, cfg = U && U.cfg;
+    if (U && U.eleNaCaixa) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); return; }   /* eletroduto à mão sobre a outra caixa: quem desenha é a rota */
     try { if (U && U.sugestaoMover) U.sugestaoMover({ x: p.x, z: p.z }); } catch (eSg) {}
     if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
     var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
@@ -17795,6 +17804,9 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     /* NativBIM: a 1ª peça modelada começa o teste de 7 dias (js/modela.js; não faz nada se já começou ou se há direito) */
     try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
     try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}   // eletrica-v2 (revisão A3): aparelho movido leva o ponto, no mesmo lote
+    /* A CAIXA ACOMPANHA A PEÇA (30/12/2026, js/elemanual.js): mover, girar, espelhar, copiar e apagar tomada/interruptor/arandela leva a caixa no mesmo lote */
+    try { var _cx = window.EleManual && EleManual.acompanhar ? EleManual.acompanhar({ estado: edit.estado, ops: edit.ops, op: o, avaliar: famAval }) : null;
+      if (_cx) { o = _cx.op; if (_cx.avisos.length) setTimeout(function () { if (S.alive) S._hint(_cx.avisos.join(' ')); }, 80); } } catch (_eCx) {}
     /* PAVIMENTO DA PEÇA (rodada 3 do Hidro, 02/12/2026): tubo, peça e louça de instalação NOVOS criados com uma PLANTA ativa gravam o nivelId dela — este é o ponto único de entrada das
        ops novas (as ferramentas, os lotes e BIM.editarLote passam por aqui; o replay do projeto salvo NÃO). Nunca sobrescreve um nivelId já gravado; no 3D/corte não grava. */
     try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
@@ -18465,16 +18477,25 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
       editOp(ltM || opH);
       S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado)' + (ltM ? ', com o identificador' : '') + '. Clique em outra parede, ou Esc.');
     } else {
-      if (!p) { S._hint('Não achei o ponto — clique no modelo ou no plano do chão.'); return; }
-      var pzC = S._colocar ? S._colocar.pose(p) : null;   /* COLOCAÇÃO: a mesma pose da prévia (face da parede, piso acabado, giro) */
+      var pzC = S._colocar ? S._colocar.pose(p, e) : null;   /* COLOCAÇÃO: a mesma pose da prévia (face da parede, piso acabado, giro) */
+      if (!p && !pzC) { S._hint('Não achei o ponto — clique no modelo ou no plano do chão.'); return; }   /* (na parede o ímã não precisa do plano do chão) */
       var idFam = 'f' + (edit.seq + 1);
-      var opF = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, x: pzC ? pzC.x : Math.round(p.x * 1000) / 1000, y: pzC ? pzC.y : edit.base, z: pzC ? pzC.z : Math.round(p.z * 1000) / 1000, rotY: pzC ? pzC.rotY : edit.famRot, inst: fsel.inst || {} };
+      var opF = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, x: pzC ? pzC.x : Math.round(p.x * 1000) / 1000, y: pzC ? pzC.y : edit.base, z: pzC ? pzC.z : Math.round(p.z * 1000) / 1000, rotY: pzC ? pzC.rotY : edit.famRot, inst: (pzC && pzC.inst) || fsel.inst || {} };
       /* LIGAÇÃO ELÉTRICA (21/10/2026, js/eletilumui.js): a luminária já nasce com o ponto de luz, o interruptor e o eletroduto — UM lote */
       var ltL = null;
       try { if (window.EletIlumUI && fam.mep && fam.mep.peca === 'luminaria') { ltL = EletIlumUI.aoColocar(JSON.parse(JSON.stringify(opF)), edit.ops, famAval); if (ltL) ltL = BimEdit.sanear([ltL])[0] || null; } } catch (_eL) { ltL = null; }
       var ltA = null;   // eletrica-v2: o aparelho (geladeira, chuveiro, split…) já nasce com o ponto elétrico dele — UM lote
       try { if (!ltL && window.EleAparelhos && EleAparelhos.ligado()) { ltA = EleAparelhos.aoColocar(JSON.parse(JSON.stringify(opF)), edit.ops, famAval); if (ltA) ltA = BimEdit.sanear([ltA])[0] || null; } } catch (_eA) { ltA = null; }   // eletrica-v2
-      editOp(ltL || ltA || opF);
+      /* tomada, interruptor e arandela à mão (29/12/2026): a caixa embutida entra no MESMO lote — um Ctrl+Z tira os dois, e o eletroduto criado depois não põe outra */
+      var ltC = ltL || ltA || opF;
+      try {
+        if (window.EleManual) {
+          var lc = ltC.op === 'lote' ? ltC.ops : [ltC];
+          var cxE = EleManual.embutir({ estado: edit.estado, avaliar: famAval, op: opF, ops: lc });
+          if (cxE) ltC = BimEdit.sanear([{ op: 'lote', id: 'cx-' + opF.id, origem: (ltC.op === 'lote' && ltC.origem) || 'ele-manual', ops: lc.concat([cxE]) }])[0] || ltC;
+        }
+      } catch (_eC) {}
+      editOp(ltC);
       S._hint(fam.nome + ' colocada' + (window.EletIlumUI && fam.mep && fam.mep.peca === 'luminaria' ? EletIlumUI.rotuloColocar() : '') + (ltA && window.EleAparelhos ? EleAparelhos.rotuloColocar() : '') + '. Barra de espaço gira 90°; clique para outra, ou Esc.');
       /* N23 (23/10/2026): quem precisa reagir à peça recém-posta (a caixa d'água: o barrilete em um clique — js/hidkitui.js) ouve o
          evento; o editor não conhece a disciplina */
@@ -19342,7 +19363,14 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
   S._colocar = (window.BimInstColocar && BimInstColocar.montar3d) ? BimInstColocar.montar3d({
     THREE: THREE, S: S, edit: edit, scene: scene, canvas: canvasEl, camera: function () { return camera; },
     famAval: famAval, famMalhas: function (av, inst, mat) { return famMalhas(av, inst, mat); }, familia: function (id) { return famReg.lista[id] || null; },
-    planoPonto: editPontoPlano, hint: function (t) { S._hint(t); }
+    planoPonto: editPontoPlano, hint: function (t) { S._hint(t); },
+    /* o ímã da parede (js/elemanual.js): onde o raio do cursor bate — a parede e o ponto da face — e de onde se olha, nas cotas do modelo */
+    paredeSob: function (cx, cy) {
+      if (!raycastEm(cx, cy) || !_ultimosHits[0]) return null;
+      var ph = editParedeDoHit(), q = modelRoot.worldToLocal(_ultimosHits[0].point.clone());
+      return { parede: ph ? ph.parede.id : null, x: q.x, y: q.y, z: q.z };
+    },
+    olho: function () { var q = modelRoot.worldToLocal(camera.position.clone()); return { x: q.x, y: q.y, z: q.z }; }
   }) : null;
   /* PORTA E JANELA ANTES DO CLIQUE, no 3D (24/12/2026, js/vaoprevia3d.js): a peça que vai ficar, com o vão já aberto na parede */
   S._vao3 = (window.VaoPrevia3d && window.BimPlantaModelar && BimPlantaModelar.vaoEm) ? VaoPrevia3d.montar({

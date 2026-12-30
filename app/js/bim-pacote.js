@@ -6611,6 +6611,7 @@ canvasEl.addEventListener('pointermove', function (e) {
 if (!S || !S.alive) return;
 if (S._lupaMover && S._lupaMover(e)) return;
 if (S._colocar) S._colocar.mover(e);
+if (S.edit && S.edit.on && S.edit.sub === 'inst' && S.edit.p1 && window.BimInstUI && BimInstUI.eleMover && BimInstUI.eleMover(e)) { editPreviewLimpar(); return; }
 if (S._p2d && S._p2d.mover(e)) return;
 if (S._p3) S._p3.mover(e);
 if (S._cot && S._cot.mover(e)) return;
@@ -8580,7 +8581,8 @@ var ud = obj && obj.userData; if (!ud || ud.expressID == null) return '';
 var els = S.elementos || [];
 if (_elUid.arr !== els || _elUid.n !== els.length) { _elUid = { n: els.length, arr: els, mapa: {} }; for (var i = 0; i < els.length; i++) _elUid.mapa[els[i].uid] = els[i]; }
 var el = _elUid.mapa[(ud.mid != null ? ud.mid : S.modelID) + ':' + ud.expressID];
-var nm = String((el && (el.familia || el.nome || el.tipo)) || ud.tipo || '');
+var fm = el && el.familia; if (fm && typeof fm === 'object') fm = fm.nome || fm.rotulo || '';
+var nm = String((el && (fm || el.nome || el.tipo)) || ud.tipo || '');
 return nm.length > 30 ? nm.slice(0, 29) + '…' : nm;
 }
 function mostrarSnapMarca(sn) {
@@ -12602,6 +12604,10 @@ if (/^água da piscina$/i.test(String(s.material || ''))) m.userData.sem2d = tru
 if (s.interno) m.userData.sem2d = true;
 out.push(m);
 });
+if (av.mep && /^caixa_4x/.test(String(av.mep.peca || '')) && av.caixa && window.BimInstUI && BimInstUI._bocaCaixa) {
+var metalB = /^metal/i.test(String((av.valores && av.valores.Material_caixa) || ''));
+BimInstUI._bocaCaixa({ material: metalB ? 'metalica' : 'pvc', y: inst.y }, av.caixa, inst.x, inst.z, inst.rotY || 0, THREE).forEach(function (mb) { if (matSobre) mb.material = matSobre; out.push(mb); });
+}
 if (av.linhasPlanta && av.linhasPlanta.length && out.length) {
 var cR = Math.cos(inst.rotY || 0), sR = Math.sin(inst.rotY || 0), lp = av.linhasPlanta, w = [];
 for (var iL = 0; iL + 3 < lp.length; iL += 4) w.push(inst.x + lp[iL] * cR + lp[iL + 1] * sR, inst.z - lp[iL] * sR + lp[iL + 1] * cR, inst.x + lp[iL + 2] * cR + lp[iL + 3] * sR, inst.z - lp[iL + 2] * sR + lp[iL + 3] * cR);
@@ -12890,6 +12896,7 @@ _sugG = g; scene.add(g); return true;
 };
 function editTuboPrev(p1, p) {
 var TP = window.BimTuboPrevia, U = window.BimInstUI, I = window.BimInst, cfg = U && U.cfg;
+if (U && U.eleNaCaixa) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); return; }
 try { if (U && U.sugestaoMover) U.sugestaoMover({ x: p.x, z: p.z }); } catch (eSg) {}
 if (!TP || !I || !cfg || ['tubo', 'eletroduto', 'eletrocalha', 'duto'].indexOf(cfg.ferramenta) < 0) { if (edit._tuboG && edit._tuboG.parent) edit._tuboG.parent.remove(edit._tuboG); edit._conflito = null; editConflitoRotulo(null); return; }
 var est = edit.estado, trs = (est && est.instalacoes && est.instalacoes.trechos) || [];
@@ -13655,6 +13662,8 @@ function editOp(o) {
 if (o && o.op === 'vistaAjuste') { edit.ops.push(o); edit.redo = []; editRevAvancar(); editSoGravar(); return; }
 try { if (window.Modela && Modela.iniciarTeste) Modela.iniciarTeste(); } catch (_m) {}
 try { var _am = window.EleAparelhos && EleAparelhos.aoMover ? EleAparelhos.aoMover(o, edit.ops, famAval) : null; if (_am) o = _am; } catch (_eAm) {}
+try { var _cx = window.EleManual && EleManual.acompanhar ? EleManual.acompanhar({ estado: edit.estado, ops: edit.ops, op: o, avaliar: famAval }) : null;
+if (_cx) { o = _cx.op; if (_cx.avisos.length) setTimeout(function () { if (S.alive) S._hint(_cx.avisos.join(' ')); }, 80); } } catch (_eCx) {}
 try { if (window.HidPavimentosUI && HidPavimentosUI.carimbar) HidPavimentosUI.carimbar(o); } catch (_nv) {}
 edit.ops.push(o); edit.redo = []; editRevAvancar();
 try {
@@ -14225,15 +14234,23 @@ try { if (window.BimMarcaAuto) { ltM = BimMarcaAuto.aoColocar(JSON.parse(JSON.st
 editOp(ltM || opH);
 S._hint(fam.nome + ' colocada na parede (o vão já foi aberto e descontado)' + (ltM ? ', com o identificador' : '') + '. Clique em outra parede, ou Esc.');
 } else {
-if (!p) { S._hint('Não achei o ponto — clique no modelo ou no plano do chão.'); return; }
-var pzC = S._colocar ? S._colocar.pose(p) : null;
+var pzC = S._colocar ? S._colocar.pose(p, e) : null;
+if (!p && !pzC) { S._hint('Não achei o ponto — clique no modelo ou no plano do chão.'); return; }
 var idFam = 'f' + (edit.seq + 1);
-var opF = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, x: pzC ? pzC.x : Math.round(p.x * 1000) / 1000, y: pzC ? pzC.y : edit.base, z: pzC ? pzC.z : Math.round(p.z * 1000) / 1000, rotY: pzC ? pzC.rotY : edit.famRot, inst: fsel.inst || {} };
+var opF = { op: 'familia', id: 'f' + (++edit.seq), famId: fsel.famId, tipoId: fsel.tipoId, x: pzC ? pzC.x : Math.round(p.x * 1000) / 1000, y: pzC ? pzC.y : edit.base, z: pzC ? pzC.z : Math.round(p.z * 1000) / 1000, rotY: pzC ? pzC.rotY : edit.famRot, inst: (pzC && pzC.inst) || fsel.inst || {} };
 var ltL = null;
 try { if (window.EletIlumUI && fam.mep && fam.mep.peca === 'luminaria') { ltL = EletIlumUI.aoColocar(JSON.parse(JSON.stringify(opF)), edit.ops, famAval); if (ltL) ltL = BimEdit.sanear([ltL])[0] || null; } } catch (_eL) { ltL = null; }
 var ltA = null;
 try { if (!ltL && window.EleAparelhos && EleAparelhos.ligado()) { ltA = EleAparelhos.aoColocar(JSON.parse(JSON.stringify(opF)), edit.ops, famAval); if (ltA) ltA = BimEdit.sanear([ltA])[0] || null; } } catch (_eA) { ltA = null; }
-editOp(ltL || ltA || opF);
+var ltC = ltL || ltA || opF;
+try {
+if (window.EleManual) {
+var lc = ltC.op === 'lote' ? ltC.ops : [ltC];
+var cxE = EleManual.embutir({ estado: edit.estado, avaliar: famAval, op: opF, ops: lc });
+if (cxE) ltC = BimEdit.sanear([{ op: 'lote', id: 'cx-' + opF.id, origem: (ltC.op === 'lote' && ltC.origem) || 'ele-manual', ops: lc.concat([cxE]) }])[0] || ltC;
+}
+} catch (_eC) {}
+editOp(ltC);
 S._hint(fam.nome + ' colocada' + (window.EletIlumUI && fam.mep && fam.mep.peca === 'luminaria' ? EletIlumUI.rotuloColocar() : '') + (ltA && window.EleAparelhos ? EleAparelhos.rotuloColocar() : '') + '. Barra de espaço gira 90°; clique para outra, ou Esc.');
 try { if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent('bim:familia-colocada', { detail: { id: idFam, famId: fsel.famId, tipoId: fsel.tipoId } })); } catch (eEv) {}
 }
@@ -14938,7 +14955,13 @@ window.BimFamMalhas = function (av, inst, mat) { return famMalhas(av, inst, mat)
 S._colocar = (window.BimInstColocar && BimInstColocar.montar3d) ? BimInstColocar.montar3d({
 THREE: THREE, S: S, edit: edit, scene: scene, canvas: canvasEl, camera: function () { return camera; },
 famAval: famAval, famMalhas: function (av, inst, mat) { return famMalhas(av, inst, mat); }, familia: function (id) { return famReg.lista[id] || null; },
-planoPonto: editPontoPlano, hint: function (t) { S._hint(t); }
+planoPonto: editPontoPlano, hint: function (t) { S._hint(t); },
+paredeSob: function (cx, cy) {
+if (!raycastEm(cx, cy) || !_ultimosHits[0]) return null;
+var ph = editParedeDoHit(), q = modelRoot.worldToLocal(_ultimosHits[0].point.clone());
+return { parede: ph ? ph.parede.id : null, x: q.x, y: q.y, z: q.z };
+},
+olho: function () { var q = modelRoot.worldToLocal(camera.position.clone()); return { x: q.x, y: q.y, z: q.z }; }
 }) : null;
 S._vao3 = (window.VaoPrevia3d && window.BimPlantaModelar && BimPlantaModelar.vaoEm) ? VaoPrevia3d.montar({
 THREE: THREE, cena: scene, modelo: modelRoot, renderer: function () { return renderer; }, clipEmUso: function () { return icG3.clipAntes != null; },

@@ -383,7 +383,10 @@
         var apR = adot ? adot.nome : ap;
         var pg = ctx.consulta("af.pressao.dinamica_minima_ponto", null, "valor", "ponto " + a.famInst);
         var pp = ex && num(ex.pressaoMin_kpa, null) != null ? { ok: true, valor: num(ex.pressaoMin_kpa, 0), fonte: ex.fontePressao || ex.fonte || null } : (perfil.aparelho ? null : opcional(ctx, "af.aparelhos", { aparelho: apR }, "pressao_min_kpa"));
-        var cands = [pg, pp].filter(function (c) { return c && c.ok; }).sort(function (x, y) { return num(y.valor, 0) - num(x.valor, 0); });
+        /* a mínima que a PEÇA pede (ficha do fabricante), quando quem chama a conhece — js/hidsemsubir.js; só na água fria */
+        var pf = !perfil.aparelho && opc.pressaoMinimaPontos && opc.pressaoMinimaPontos[a.famInst];
+        pf = pf && num(pf.kpa, null) != null ? { ok: true, valor: num(pf.kpa, 0), fonte: pf.fonte || "ficha do fabricante" } : null;
+        var cands = [pg, pp, pf].filter(function (c) { return c && c.ok; }).sort(function (x, y) { return num(y.valor, 0) - num(x.valor, 0); });
         if (cands.length) { pt.pminGeral = num(cands[0].valor, null); pt.fonteGeral = cands[0].fonte; pt.pressaoMinima_kpa = pt.pminGeral; pt.fontePmin = pt.fonteGeral; }
         /* a peça tem pressão de serviço tabelada por DN do sub-ramal (ex.: válvula de descarga,
            tabela do fabricante): decide-se depois do DN (pminPonto) — revisão F7 A1 */

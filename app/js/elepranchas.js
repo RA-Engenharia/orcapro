@@ -1404,6 +1404,17 @@
       return tt > 1e-6 && tt < 1 - 1e-6 && uu > 1e-6 && uu < 1 - 1e-6 ? [a[0] + tt * r[0], a[1] + tt * r[1]] : null;
     }
     function segX(a, b, c, d) { function o(p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); } return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; }
+    /* a curva cruza, a menos de 9 mm do nó em comum, uma linha que sai dele: o leque não abre e não se sabe qual é qual */
+    function cruzaLeque(e, pts) {
+      var ks = Object.keys(planoArcos);
+      for (var n1 = 0; n1 < ks.length; n1++) {
+        var eg = edges[ks[n1]]; if (eg === e) continue;
+        var no = eg.a === e.a || eg.b === e.a ? e.a : (eg.a === e.b || eg.b === e.b ? e.b : null); if (!no) continue;
+        var cN = nodes[no].c, meus = pts.filter(function (q) { return dist2(q, cN) <= 9; }), g = planoArcos[ks[n1]].s;
+        for (var i = 0; i + 1 < meus.length; i++) for (var m = 0; m < g.length; m++) if (dist2(g[m].a, cN) <= 9 && dist2(g[m].b, cN) <= 9 && segX(meus[i], meus[i + 1], g[m].a, g[m].b)) return true;
+      }
+      return false;
+    }
     function arcoLivre(e, p1, p2) {
       /* entre arcos leves dos dois lados (flecha 6 a 25 %), o que encosta em menos símbolos alheios */
       var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, n0 = Math.max(10, Math.min(28, Math.ceil(Lc / 2.2))), best = null, bh = 1e9, perto = nosPerto(p1, p2, 0.25);
@@ -1412,22 +1423,25 @@
         for (var i = 0; i <= n0; i++) { var s = i / n0; pts.push([(1 - s) * (1 - s) * p1[0] + 2 * (1 - s) * s * q[0] + s * s * p2[0], (1 - s) * (1 - s) * p1[1] + 2 * (1 - s) * s * q[1] + s * s * p2[1]]); }
         /* conta também o disco da letra do interruptor (o "10b" ao lado do símbolo), inclusive o das pontas: sem a rota em grade para a ligação curta, o arco livre passava por cima dele */
         pts.forEach(function (pt, k) { if (k < 2 || k > pts.length - 3) return; perto.forEach(function (id) { var N = nodes[id]; if (N.disco && dist2(pt, N.disco.c) < N.disco.r + 0.8) h++; if (id !== e.a && id !== e.b && N.R > 0 && dentroF(pt, N.f, 0.4)) h++; }); });
-        var toca = h; h += Math.abs(fl) * 4 + Math.min(2.5, brigaLinhas(e, pts) * 0.15);   /* a curva mais leve desempata; correr colada em outra linha custa quase o mesmo que encostar num símbolo */
+        var toca = h; if (cruzaLeque(e, pts)) h += 3;   /* ⚠ 29/12/2026 (#262): QD -> luminária do quarto e interruptor -> a mesma luminária saíam em X ao lado dela; pesa mais que qualquer flecha, menos que passar por cima de um símbolo */
+        h += Math.abs(fl) * 4 + Math.min(2.5, brigaLinhas(e, pts) * 0.15);   /* a curva mais leve desempata; correr colada em outra linha custa quase o mesmo que encostar num símbolo */
         if (h < bh) { bh = h; best = pts; best.livre = toca < 1; }   /* livre = não encosta em símbolo nenhum */
       });
       return best;
     }
     /* curva em S (cúbica) quando nenhum arco simples passa livre: contorna o símbolo do caminho sem as quinas da rota em grade */
     function curvaS(e, p1, p2) {
-      var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, n0 = Math.max(14, Math.min(36, Math.ceil(Lc / 2))), best = null, bc = 1e9, V = [-0.45, -0.3, -0.18, -0.08, 0.08, 0.18, 0.3, 0.45], perto = nosPerto(p1, p2, 0.45);
+      var Lc = dist2(p1, p2), ux = (p2[0] - p1[0]) / Lc, uy = (p2[1] - p1[1]) / Lc, n0 = Math.max(14, Math.min(36, Math.ceil(Lc / 2))), best = null, bc = 1e9, limpa = null, bl = 1e9, V = [-0.45, -0.3, -0.18, -0.08, 0.08, 0.18, 0.3, 0.45], perto = nosPerto(p1, p2, 0.45);
       V.forEach(function (fa) { V.forEach(function (fb) {
         var c1 = [p1[0] + ux * Lc * 0.33 - uy * fa * Lc, p1[1] + uy * Lc * 0.33 + ux * fa * Lc], c2 = [p1[0] + ux * Lc * 0.67 - uy * fb * Lc, p1[1] + uy * Lc * 0.67 + ux * fb * Lc], pts = [], ok = true, i;
         for (i = 0; i <= n0; i++) { var s = i / n0, z = 1 - s; pts.push([z * z * z * p1[0] + 3 * z * z * s * c1[0] + 3 * z * s * s * c2[0] + s * s * s * p2[0], z * z * z * p1[1] + 3 * z * z * s * c1[1] + 3 * z * s * s * c2[1] + s * s * s * p2[1]]); }
         for (i = 2; i < pts.length - 2 && ok; i++) perto.forEach(function (id) { var N = nodes[id]; if (!ok) return; if (N.disco && dist2(pts[i], N.disco.c) < N.disco.r + 0.6) ok = false; if (id !== e.a && id !== e.b && dentroF(pts[i], N.f, 0.4)) ok = false; });
         if (!ok) return;
         var cc = (Math.abs(fa) + Math.abs(fb)) * 6 + Math.abs(fa - fb) * 6 + brigaLinhas(e, pts) * 0.8; if (cc < bc) { bc = cc; best = pts; }
+        if (fa * fb > 0 && cc < bl && !cruzaLeque(e, pts)) { bl = cc; limpa = pts; }
       }); });
-      return best;
+      /* ⚠ 29/12/2026 (#262): se o desvio escolhido cruza, junto do nó, a linha irmã, vale o melhor desvio para um lado só (em C) que não cruza. Só nesse caso: os outros ficam como eram */
+      return best && limpa && cruzaLeque(e, best) ? limpa : best;
     }
     function suave(pts) {
       if (pts.length < 3) return pts;
@@ -1541,22 +1555,27 @@
       return out;
     }
     function chegaEm(lista, p) { return lista.some(function (q) { return Math.hypot(q[0] - p[0], q[1] - p[2]) <= 0.12; }); }
-    function noEixo(sm, q) {   /* q (mm de papel) levado ao eixo da parede do ponto */
-      var esp = arestas[sm.edge] ? Math.min(0.25, arestas[sm.edge][2]) : 0.15, d = (q[0] - sm.q[0]) * sm.nrm[0] + (q[1] - sm.q[1]) * sm.nrm[1] + esp / 2 * k;
+    /* ⚠ DUAS FACES, DUAS LINHAS (29/12/2026, #262). Roteiro do defeito: a tomada da sala e a da cozinha se ligam por dentro da MESMA parede, cada uma pelo corte na sua face (alturas
+       diferentes), e os dois trechos iam para o eixo dela: saía uma linha só na planta, e as marcas de um não tinham onde ficar. Só nesse encontro cada trecho vai para o lado da própria
+       face, a SEP_FACE mm um do outro; o trecho sozinho continua no eixo. É só desenho: o traçado e os metros são os do modelo. */
+    var SEP_FACE = 2.0;
+    function noEixo(sm, q, naFace) {   /* q (mm de papel) levado ao eixo da parede do ponto (naFace: ao lado da face dele, porque há outro trecho vindo da face oposta) */
+      var esp = arestas[sm.edge] ? Math.min(0.25, arestas[sm.edge][2]) : 0.15, fundo = naFace ? Math.min(esp / 2 * k, Math.max(0.5, (esp * k - SEP_FACE) / 2)) : esp / 2 * k;
+      var d = (q[0] - sm.q[0]) * sm.nrm[0] + (q[1] - sm.q[1]) * sm.nrm[1] + fundo;
       return [q[0] - sm.nrm[0] * d, q[1] - sm.nrm[1] * d];
     }
     var riserUsado = {};
     /* a seção padrão da nota vem da prancha (o.secaoPadrao); na vista do BIM, sem prancha, é a mesma conta sobre os circuitos */
     var SEC_PAD = fin(o.secaoPadrao) ? o.secaoPadrao : secaoMaisUsada(arr(Z.circuitos).map(function (ci) { return ci.dim && ci.dim.secao; }));
     /* o ponto de parede cujo eletroduto anda deitado até a subida (não até outra caixa): devolve o caminho da caixa até lá, no eixo */
-    function ateSubida(N) {
+    function ateSubida(N, naFace) {
       var sm = N.sm; if (!sm || !sm.caixa || !N.fim || riserUsado[N.id] || sm.edge < 0) return null;
       var alc = correParede(sm); if (!alc.length) return null;
       if (simbolos.some(function (o) { return o !== sm && o.caixa && o.p.caixaP && chegaEm(alc, o.p.caixaP); })) return null;   /* chega a outra caixa: é ligação de caixa a caixa */
       var ar0 = arestas[sm.edge], ux = ar0[1][0] - ar0[0][0], uz = ar0[1][1] - ar0[0][1], L0 = Math.hypot(ux, uz) || 1, melhor = null, md = 0.15;
       alc.forEach(function (q) { var d = Math.abs((q[0] - sm.p.caixaP[0]) * ux + (q[1] - sm.p.caixaP[2]) * uz) / L0; if (d > md) { md = d; melhor = q; } });   /* a ponta mais longe AO LONGO da parede */
       if (!melhor) return null;
-      var a1 = noEixo(sm, N.fim), qm = P(melhor[0], melhor[1]), t1 = (qm[0] - a1[0]) * ux / L0 + (qm[1] - a1[1]) * uz / L0;
+      var a1 = noEixo(sm, N.fim, naFace), qm = P(melhor[0], melhor[1]), t1 = (qm[0] - a1[0]) * ux / L0 + (qm[1] - a1[1]) * uz / L0;
       return [N.fim, a1, [a1[0] + ux / L0 * t1, a1[1] + uz / L0 * t1]];
     }
     var CAM_LOCAL = { teto: "ELE-ELETRODUTO", par: "ELE-ELETRODUTO-PAR", piso: "ELE-ELETRODUTO-PISO" }, usoLocal = { teto: 0, par: 0, piso: 0 };
@@ -1582,6 +1601,24 @@
       return { p1: A.fim && !mesmaP ? A.fim : [A.c[0] + ux0 * sA, A.c[1] + uy0 * sA], p2: B.fim && !mesmaP ? B.fim : [B.c[0] - ux0 * sB, B.c[1] - uy0 * sB], mesmaP: mesmaP, Lq: Lq };
     }
     var chavesLig = Object.keys(edges).sort();
+    function naMesmaParede(A, B) { return !!(A.sm && B.sm && A.sm.caixa && B.sm.caixa && A.sm.edge >= 0 && A.sm.edge === B.sm.edge && A.fim && B.fim); }
+    function deitadoEntre(A, B) { return chegaEm(correParede(A.sm), B.sm.p.caixaP) || chegaEm(correParede(B.sm), A.sm.p.caixaP); }
+    /* as ligações cujo trecho dentro da parede cairia em cima do trecho de outra, vindo da face oposta (antes de desenhar: a primeira não sabe da segunda) */
+    var dasDuasFaces = {};
+    (function () {
+      var R0 = [];
+      function junta(kk, sm, a, b) { var L0 = dist2(a, b); if (L0 > 0.5) R0.push({ k: kk, a: a, u: [(b[0] - a[0]) / L0, (b[1] - a[1]) / L0], L: L0, nrm: sm.nrm }); }
+      chavesLig.forEach(function (kk) {
+        var A = nodes[edges[kk].a], B = nodes[edges[kk].b]; if (!A || !B) return;
+        if (naMesmaParede(A, B)) { if (deitadoEntre(A, B)) junta(kk, A.sm, noEixo(A.sm, A.fim), noEixo(B.sm, B.fim)); return; }
+        [A, B].forEach(function (N) { var s0 = ateSubida(N); if (s0) junta(kk, N.sm, s0[1], s0[2]); });
+      });
+      R0.forEach(function (r, i) { R0.slice(i + 1).forEach(function (s) {
+        if (r.k === s.k || r.nrm[0] * s.nrm[0] + r.nrm[1] * s.nrm[1] > -0.9) return;
+        var dx = s.a[0] - r.a[0], dy = s.a[1] - r.a[1], t0 = dx * r.u[0] + dy * r.u[1], t1 = t0 + s.L * (s.u[0] * r.u[0] + s.u[1] * r.u[1]);
+        if (Math.abs(dx * r.u[1] - dy * r.u[0]) < SEP_FACE && Math.min(r.L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 1) dasDuasFaces[r.k] = dasDuasFaces[s.k] = true;
+      }); });
+    })();
     for (var vp = 0; vp < 4; vp++) chavesLig.forEach(function (kk) {
       var e = edges[kk], pl = pontasLig(e); if (!pl || dist2(pl.p1, pl.p2) < 3) return; var nd = pl.mesmaP ? nodes[e.a].sm.nrm : null;
       planeja(kk, arcoLig(e, pl.p1, pl.p2, 0.7, nd) || arcoLig(e, pl.p1, pl.p2, 0.15, nd) || curvaS(e, pl.p1, pl.p2) || arcoLivre(e, pl.p1, pl.p2));
@@ -1607,12 +1644,12 @@
       if (retaFim || tocoQD) viaL = "reta";
       if (e.a === "QD" || e.b === "QD") nTronco++;
       /* dentro da parede: a ligação inteira (caixa a caixa, ou caixinhas coladas) ou só o começo, até onde o eletroduto do modelo sobe */
-      var nPar = 0, ini = 0, mesmaParede = A.sm && B.sm && A.sm.caixa && B.sm.caixa && A.sm.edge >= 0 && A.sm.edge === B.sm.edge && A.fim && B.fim;
-      if (mesmaParede && (retaFim || chegaEm(correParede(A.sm), B.sm.p.caixaP) || chegaEm(correParede(B.sm), A.sm.p.caixaP))) {
-        caminho = [A.fim, noEixo(A.sm, A.fim), noEixo(B.sm, B.fim), B.fim]; nPar = caminho.length; viaL = "parede";
+      var nPar = 0, ini = 0, mesmaParede = naMesmaParede(A, B), naFace = !!dasDuasFaces[kk];
+      if (mesmaParede && (retaFim || deitadoEntre(A, B))) {
+        caminho = [A.fim, noEixo(A.sm, A.fim, naFace), noEixo(B.sm, B.fim, naFace), B.fim]; nPar = caminho.length; viaL = "parede";
       } else if (retaFim) { nPar = caminho.length; }
       else if (!mesmaParede) {   /* (duas caixas na MESMA parede sem eletroduto deitado entre elas vão pela laje: arco para dentro do cômodo, nunca um arco saindo do meio da parede) */
-        var sub = ateSubida(A), doA = !!sub; if (!sub) sub = ateSubida(B);
+        var sub = ateSubida(A, naFace), doA = !!sub; if (!sub) sub = ateSubida(B, naFace);
         /* só quando a subida fica do LADO de quem a ligação procura: subida para o outro lado desenharia um vai-e-volta (o mesmo novelo do pente fino) */
         if (sub) { var sw = sub[sub.length - 1], sv = sub[1], alvo = doA ? p2 : p1, lw = dist2(sv, sw) || 1; if (((alvo[0] - sw[0]) * (sw[0] - sv[0]) + (alvo[1] - sw[1]) * (sw[1] - sv[1])) / lw < -1) sub = null; }
         if (sub) {
@@ -1928,14 +1965,15 @@
       return (cacheMalha[km] = { pts: pts, angs: angs, ds: ds, nA: nA, nD: nD, cod: ord.map(function (i) { return cod[i]; }), lin: new Int8Array(fr.length * nD * nA), bloq: {} });   /* lin: 0 = não medida, 1 = linha livre, 2 = linha barrada · bloq: por ponta e ângulo, o menor comprimento já barrado por traço ou texto */
     }
     /* uma variante do trecho (que circuitos, em quantas linhas de texto, com ou sem máscara) sobre a malha dele. est: 0 = não medida, 1 = livre do desenho já feito, 2 = barrada */
-    function variante(it, cs1, nLin, fino, ext, masc) {
-      var ck = it.k + "|" + cs1.map(function (c) { return c.cid; }).join(",") + "|" + nLin + (fino ? "f" : "") + (ext ? "e" : "") + (masc ? "m" : "");
+    var PILHA = 2.6;   /* altura a mais da chamada estreita: a linha do número acima da linha da seção */
+    function variante(it, cs1, nLin, fino, ext, masc, junta) {
+      var ck = it.k + "|" + cs1.map(function (c) { return c.cid; }).join(",") + "|" + nLin + (fino ? "f" : "") + (ext ? "e" : "") + (masc ? "m" : "") + (junta ? "j" : "");
       if (cacheCand[ck]) return cacheCand[ck];
-      var g = cs1.map(function (c) { var wl = A0.largTexto(c.lab, hN), wm = c.tipos.length * PM + 1.0; return { c: c, wl: wl, wm: wm, w: Math.max(wm, wl) + 1.2 }; }), porLin = Math.ceil(g.length / nLin), linhasG = [], i, W = 0;
+      var g = cs1.map(function (c) { var i2 = junta ? c.lab.indexOf(" #") : -1, l1 = i2 > 0 ? c.lab.slice(0, i2) : c.lab, l2 = i2 > 0 ? c.lab.slice(i2 + 1) : "", wl = Math.max(A0.largTexto(l1, hN), l2 ? A0.largTexto(l2, hN) : 0), wm = c.tipos.length * PM + 1.0; return { c: c, l1: l1, l2: l2, wl: wl, wm: wm, w: Math.max(wm, wl) + 1.2 }; }), porLin = Math.ceil(g.length / nLin), linhasG = [], i, W = 0;
       for (i = 0; i < g.length; i += porLin) linhasG.push(g.slice(i, i + porLin));
       linhasG.forEach(function (lg0) { var w0 = 2.4; lg0.forEach(function (x) { w0 += x.w; }); W = Math.max(W, w0); });
       var M = malhaDe(it, fino, ext), n = M.cod.length * 2;   /* cada posição da malha vale por duas: a base para a direita e para a esquerda */
-      return (cacheCand[ck] = { it: it, M: M, W: W, linhasG: linhasG, ext: !!ext, masc: !!masc, n: n, est: new Int8Array(n), posto: {} });
+      return (cacheCand[ck] = { it: it, M: M, W: W, linhasG: linhasG, ext: !!ext, masc: !!masc, alt: junta ? PILHA : 0, n: n, est: new Int8Array(n), posto: {} });
     }
     /* a i-ésima tentativa da variante, já livre do desenho feito — ou null. `posto` guarda a que chegou a ir para a folha: quem a tira e recoloca (passada2) mexe na mesma */
     function posicao(V, i) {
@@ -1949,22 +1987,22 @@
         var ll = am ? linhaLivre(A, T, Ls, am, V.ext, V.it) : 2; M.lin[c] = ll === 1 ? 1 : 2; if (ll === 3 && !(M.bloq[raio] <= d0)) M.bloq[raio] = d0;
         if (ll !== 1) { V.est[i] = 2; return null; }
       }
-      var x0 = Math.min(A[0], A[0] + h * W), x1 = Math.max(A[0], A[0] + h * W), box = [x0, A[1] - 4.1, x1, A[1] + 1.4 + (V.linhasG.length - 1) * 6.4];
+      var x0 = Math.min(A[0], A[0] + h * W), x1 = Math.max(A[0], A[0] + h * W), box = [x0, A[1] - 4.1 - V.alt, x1, A[1] + 1.4 + (V.linhasG.length - 1) * (6.4 + V.alt)];
       if (!V.est[i]) {
         /* (o último teste: a chamada sai da base para FORA, sem passar pelos próprios números) */
         V.est[i] = caixaLivre(box, am, V.masc) && !segCaixa([A[0] + du[0] * 0.6, A[1] + du[1] * 0.6], Ls, box) ? 1 : 2;
         if (V.est[i] === 2) return null;
       }
       var cd = { T: T, u: u, A: A, du: du, h: h, W: W, box: box, am: am, ext: V.ext, masc: V.masc, Ls: Ls, Ab: [T[0] - du[0] * 2.6, T[1] - du[1] * 2.6], linhas: [] };
-      V.linhasG.forEach(function (lg0, r) { var y = A[1] + r * 6.4, cur = A[0] + h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + h * gg.w / 2, g: gg }); cur += h * gg.w; }); cd.linhas.push({ y: y, x0: x0, x1: x1, gs: gs }); });
+      V.linhasG.forEach(function (lg0, r) { var y = A[1] + r * (6.4 + V.alt), cur = A[0] + h * 1.2, gs = []; lg0.forEach(function (gg) { gs.push({ cx: cur + h * gg.w / 2, g: gg }); cur += h * gg.w; }); cd.linhas.push({ y: y, x0: x0, x1: x1, gs: gs }); });
       return cd;
     }
     /* até `max` lugares para o trecho, na ordem da nota */
-    function lugares(it, cs1, fino, ext, masc, max) {
+    function lugares(it, cs1, fino, ext, masc, max, junta) {
       var out = [];
       for (var nLin = 1; nLin <= 4 && out.length < max; nLin++) {
         if (nLin > 1 && cs1.length < nLin + 1) break;
-        var V = variante(it, cs1, nLin, fino, ext, masc);
+        var V = variante(it, cs1, nLin, fino, ext, masc, junta);
         for (var i = 0; i < V.n && out.length < max; i++) {
           var cd = posicao(V, i); if (!cd || !validaDinamico(cd, it)) continue;
           V.posto[i] = cd; cd.it = it; cd.vivo = true; cd.cs = cs1; out.push(cd);
@@ -1973,7 +2011,7 @@
       return out;
     }
     function candidatosValidos(it, cs1, fino, ext, max) { return lugares(it, cs1, fino, ext, false, max); }
-    function tentaPlano(it, cs1, fino, ext, masc) { return lugares(it, cs1, fino, ext, masc, 1)[0] || null; }
+    function tentaPlano(it, cs1, fino, ext, masc, junta) { return lugares(it, cs1, fino, ext, masc, 1, junta)[0] || null; }
     function desenhaPlano(p0) {
       var it = p0.it, A = p0.A, T = p0.T, du = p0.du, Ab = p0.Ab;
       if (p0.masc) { D.fundo(p0.box[0] - 0.25, p0.box[1] - 0.25, p0.box[2] - p0.box[0] + 0.5, p0.box[3] - p0.box[1] + 0.5, "#ffffff"); diag.chamadaMascara = (diag.chamadaMascara || 0) + 1; }   /* a linha que cruza a chamada passa por baixo */
@@ -1984,8 +2022,11 @@
       p0.linhas.forEach(function (r0) { r0.gs.forEach(function (gp) {
         var gg = gp.g, cx = gp.cx;
         gg.c.tipos.forEach(function (kk2, q) { marcaCond(D, cx + (q - (gg.c.tipos.length - 1) / 2) * PM, r0.y, 1, 0, kk2, SM); });
-        D.texto(cx, r0.y - SM - 1.5, gg.c.lab, hN, { al: "C", meio: true, attr: cm("ELE-TEXTO") });
-        diag.numeros.push({ s: gg.c.lab, x: cx, y: r0.y - SM - 1.5, tipo: "lig", ref: [cx, r0.y], w: gg.wl });
+        /* (na chamada estreita a seção fica junto das marcas e o número uma linha acima) */
+        var yN = r0.y - SM - 1.5 - (gg.l2 ? PILHA : 0);
+        D.texto(cx, yN, gg.l1, hN, { al: "C", meio: true, attr: cm("ELE-TEXTO") });
+        if (gg.l2) D.texto(cx, r0.y - SM - 1.5, gg.l2, hN, { al: "C", meio: true, attr: cm("ELE-TEXTO") });
+        diag.numeros.push({ s: gg.c.lab, x: cx, y: yN, tipo: "lig", ref: [cx, r0.y], w: gg.wl });
         diag.marcas.push({ k: it.k, a: it.a, b: it.b, p: [cx, r0.y], u: [1, 0], cid: gg.c.cid, cids: [gg.c.cid], tipos: gg.c.tipos.slice(), papel: gg.c.papel });
         cids.push(gg.c.cid); uso.cond++;
       }); });
@@ -2196,6 +2237,9 @@
           for (i = 0; i < it.cs.length && okM; i++) { var pum = tentaPlano(it, [it.cs[i]], true, true, true); if (pum) { planos.push(pum); unicosM.push(pum); } else okM = false; }
           if (okM) feito = true; else unicosM.forEach(function (u0) { u0.vivo = false; });
         }
+        /* ⚠ 29/12/2026 (#262): depois de tudo, a chamada ESTREITA (o número em cima e a seção embaixo dele). Roteiro do defeito: luminária -> interruptor no corredor, ao lado do quadro;
+           "15 #1,5" numa linha pede 11,6 mm livres, não havia, e o trecho ficava sem dizer circuito nem bitola. Só aqui: folha que já fechava não muda */
+        if (!feito && it.cs.some(function (c0) { return c0.lab.indexOf(" #") > 0; })) { var pj = tentaPlano(it, it.cs, true, true, false, true) || tentaPlano(it, it.cs, true, true, true, true); if (pj) { planos.push(pj); feito = true; } }
         if (!feito) { it.semChamada = true; diag.semMarca++; diag.semChamada.push(it.k); diag.semIdent.push({ k: it.k, motivo: "sem-lugar", desenhado: true }); dnSolto(it); }
       }
       function desenhaFim() {

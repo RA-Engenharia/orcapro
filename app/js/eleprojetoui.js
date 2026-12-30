@@ -74,17 +74,24 @@
   }
 
   /* ================================================================= A ESCOLHA DO TRAÇADO (29/12/2026, pedido #244: "trazer 2 opções")
-     O clique faz a conta das duas (js/eleopcoes.js) sem mexer no modelo, mostra lado a lado e só aplica a que a pessoa confirmar — um lote, um Ctrl+Z. Pré-marcada: pelo teto; no projeto já
-     traçado, a que ele usa (o projeto pronto nunca troca de traçado sozinho). ⚠ A conta leva segundos num projeto grande: vai em duas partes, com o recado do que está sendo feito. */
+     O clique faz a conta das duas (js/eleopcoes.js) sem mexer no modelo, mostra lado a lado e só aplica a que a pessoa confirmar — um lote, um Ctrl+Z. Pré-marcada (marcadaDe): a indicada;
+     no projeto já traçado, a que ele usa (o projeto pronto nunca troca de traçado sozinho). ⚠ A conta leva segundos num projeto grande: vai em duas partes, com o recado do que está sendo feito. */
   function precoBase(cod) {   /* o preço da base carregada, sem inventar: sem base ou sem preço, null (a tela diz o que falta) */
     var b = null; try { b = global.Bases && global.Bases.obter ? global.Bases.obter("SINAPI", cod) : null; } catch (e) { b = null; }
     try { if (!b && global.Sinapi && global.Sinapi.obter) b = global.Sinapi.obter(cod); } catch (e1) { b = null; }
     return b && Number(b.custoUnitario) > 0 ? Number(b.custoUnitario) : null;
   }
   function f2(v) { var x = Number(v); return isFinite(x) ? x.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "—"; }
-  var FALA = { teto: "Cada tomada desce do teto por um corte em pé na parede.", parede: "A tomada é puxada da vizinha por um corte deitado na parede. Só em parede de vedação, nunca em bloco estrutural, e só onde gasta menos eletroduto que descer do teto." };
+  var FALA = { teto: "Cada tomada desce do teto por um corte em pé na parede.", parede: "A tomada é puxada da vizinha por um corte deitado na parede, ou desce ao lado da janela ou porta e entra na caixa em diagonal. Só em parede de vedação, nunca em bloco estrutural, e só onde gasta menos eletroduto que descer do teto." };
+  /* a opção que vem marcada. ⚠ O projeto pronto fica na que ele usa; o novo vai na indicada (29/12/2026: vinha sempre "pelo teto", e quem só clicava em Aplicar levava a opção mais cara
+     mesmo com a janela indicando a parede). Opção que não pôde ser calculada não se marca */
+  function marcadaDe(r) {
+    function ok(id) { return !!(id && r[id] && r[id].ok); }
+    var ind = r.indicada && r.indicada.id;
+    return ok(r.atual) ? r.atual : (ok(ind) ? ind : (ok("teto") ? "teto" : "parede"));
+  }
   function escolhaHtml(r) {
-    var marcada = r.atual === "parede" && r.parede.ok ? "parede" : (r.teto.ok ? "teto" : "parede"), a = r.teto.m, b = r.parede.m, X = [r.teto, r.parede], ci = r.indicada || {};
+    var marcada = marcadaDe(r), a = r.teto.m, b = r.parede.m, X = [r.teto, r.parede], ci = r.indicada || {};
     function erros(x) { var u = (x.res && x.res.auditoria) || {}; return (u.pontos ? u.pontos.erros : 0) + (u.circuitos ? u.circuitos.erros : 0); }
     function lin(rot, f, dica) { return "<tr" + (dica ? ' title="' + esc(dica) + '"' : "") + "><td>" + rot + "</td>" + [a, b].map(function (m) { return '<td class="num" style="text-align:right">' + (m ? f(m) : "—") + "</td>"; }).join("") + "</tr>"; }
     function m1(k) { return function (m) { return f1(m[k]) + " m"; }; }
@@ -132,7 +139,7 @@
         var j = janela(TIT, escolhaHtml(r)); status("Projeto elétrico: escolha o traçado e aplique."); if (!j) return;
         j.addEventListener("click", function (e3) {
           var t = e3.target && e3.target.closest ? e3.target.closest("[data-ele-proj-aplicar]") : null; if (!t) return;
-          var s = j.querySelector('input[name="ele-proj-tracado"]:checked'), id = s ? s.value : "teto"; if (!r[id] || !r[id].ok) return;
+          var s = j.querySelector('input[name="ele-proj-tracado"]:checked'), id = s ? s.value : marcadaDe(r); if (!r[id] || !r[id].ok) return;
           /* ⚠ o modelo mudou enquanto a janela estava aberta: o lote calculado seria do modelo velho — refaz a conta da opção marcada e aplica */
           if (JSON.stringify(B.editarOps()) !== era) projeto(id); else mostrar(r[id].res);
         });
@@ -204,7 +211,7 @@
       try { if (global.EleAparelhos && R.setAtivo) R.setAtivo("ele-aparelho-ponto", !!global.EleAparelhos.cfg.auto); } catch (e1) {}
       return true;
     },
-    projeto: projeto, escolher: escolher, escolhaHtml: escolhaHtml, precoBase: precoBase, mostrarFiacao: mostrarFiacao, aparelhosRegex: aparelhosRegex, liberada: liberada, relatorioHtml: relatorioHtml
+    projeto: projeto, escolher: escolher, escolhaHtml: escolhaHtml, marcadaDe: marcadaDe, precoBase: precoBase, mostrarFiacao: mostrarFiacao, aparelhosRegex: aparelhosRegex, liberada: liberada, relatorioHtml: relatorioHtml
   };
   global.EleProjetoUI = U;
   if (typeof module !== "undefined" && module.exports) module.exports = U;

@@ -56,7 +56,7 @@
       /* REVISÃO A2: a família que não pôde ser lida NÃO vira verde pela mínima do cálculo — o ponto fica PENDENTE (cinza) */
       var semFamilia = false;
       if (f && typeof avaliarFam === "function") { try { var av = avaliarFam(f.famId, f.tipoId, f.inst || {}); if (av && av.valores) v = av.valores; else semFamilia = true; } catch (e) { semFamilia = true; } }
-      var mins = [[num(p.pressaoMinima_kpa, null), p.fontePmin ? "cálculo (" + p.fontePmin + ")" : "cálculo (NBR 5626:2020)"], [num(v.Pressao_min_kPa, 0), "família: mínima para vazão (" + (v.Origem_hidraulica || "ficha") + ")"],
+      var mins = [[num(p.pressaoMinima_kpa, null), p.fontePmin ? "cálculo (" + (typeof p.fontePmin === "object" ? [p.fontePmin.norma, p.fontePmin.edicao, p.fontePmin.tabela].filter(Boolean).join(", ") || "NBR 5626:2020" : p.fontePmin) + ")" : "cálculo (NBR 5626:2020)"], [num(v.Pressao_min_kPa, 0), "família: mínima para vazão (" + (v.Origem_hidraulica || "ficha") + ")"],
                   [num(v.Pressao_acionamento_kPa, 0), "família: mínima de acionamento (ficha)"]].filter(function (x) { return x[0] != null && x[0] > 0; }).sort(function (a, b) { return b[0] - a[0]; });
       var maxs = [[out.limites.estMax, "NBR 5626:2020 (estática máxima)"], [num(v.Pressao_max_kPa, 0), "família: estática máxima (" + (v.Origem_hidraulica || "ficha") + ")"]].filter(function (x) { return x[0] != null && x[0] > 0; }).sort(function (a, b) { return a[0] - b[0]; });
       var pmin = mins.length ? mins[0][0] : null, pmax = maxs.length ? maxs[0][0] : null;

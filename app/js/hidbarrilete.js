@@ -550,7 +550,7 @@
          (a coluna exclusiva da válvula) corria na cota da saída — sem os 5 kPa da NBR 5626:2020 6.9.3 e com pressão NEGATIVA no topo. A conferência
          de pressão não a via (tira da conta o barrilete colado da própria caixa). Sem descida (a tomada), o lado não vale: UMA saída. */
       var coladaS = function (Rx) { return !!Rx && arr(Rx.ops).some(function (o) { return /-barrilete-/.test(String(o.id)); }) && !arr(Rx.ops).some(function (o) { return /-tomada-/.test(String(o.id)); }); };
-      if (lV.length && lC.length && cx.S && !SAT.length) {
+      if (lV.length && lC.length && cx.S && !SAT.length && !e.umaSaida) {
         /* ⚠ AS DUAS SAÍDAS NA MESMA COTA (24/12/2026): a família tem UMA cota de furo (Y_saida) e a flange pede outra conforme o DN (DN 50 = 5,5 cm, DN 75 = 9,5 cm).
            Com DN diferentes, o tubo da 2ª nascia a 4 cm do conector dela e a rede não ligava. Vale a cota maior nas duas. */
         var furoPar = 0, limpa = null;
@@ -577,7 +577,9 @@
       var motivoUma = null;
       /* CAIXAS INTERLIGADAS: uma saída só por caixa e todas as colunas (as da válvula também) pelo coletor — com a 2ª saída exclusiva, fechar a
          caixa que a tem cortaria a válvula de descarga, e o pedido é que a outra abasteça TUDO */
-      if (SAT.length && lV.length && lC.length) motivoUma = "caixas interligadas: todas as colunas (as da válvula de descarga também) saem pelo coletor comum, para que uma caixa fechada para manutenção não corte nenhuma coluna";
+      /* PRESSURIZADOR (29/12/2026): com duas saídas ele pegaria só metade da casa, e a válvula ou os outros pontos seguiriam sem pressão */
+      if (e.umaSaida && lV.length && lC.length) motivoUma = "a casa tem pressurizador, e toda a água precisa passar por ele";
+      else if (SAT.length && lV.length && lC.length) motivoUma = "caixas interligadas: todas as colunas (as da válvula de descarga também) saem pelo coletor comum, para que uma caixa fechada para manutenção não corte nenhuma coluna";
       else if (!sec && lV.length && lC.length && cx.S) motivoUma = "nenhum lado deixa a saída principal descer até a laje com a 2ª saída";
       if (sec) {
         var R1 = mc(e, cx, lista, opsAch);

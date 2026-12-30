@@ -958,6 +958,9 @@
       if (global.EleTrocaLuz && md.tipo && md.tipo.cat === "luminaria") { var trl = global.EleTrocaLuz.bloco(doc, ctx, md); if (trl) raiz.appendChild(trl); }
       raiz.appendChild(this._linhaFiltro(doc, ctx, md));
       var tb = el(doc, "table", "rv-params bp1-params"), rec = this._recolhidos();
+      /* seções de fora do registro, pedidas UMA vez por pintura; a marcada `topo` (o eletroduto: caminho, material, diâmetro) abre a paleta */
+      var fora = md.ids.length === 1 && md.pecas[0].id === String(this._tela.uid).slice(5) ? arr(typeof this._tela.extras === "function" ? this._tela.extras() : this._tela.extras) : [];
+      fora.forEach(function (s) { if (s && s.topo) tb.appendChild(self._grupoExtra(doc, s, !!rec["extra:" + s.nome])); });
       md.secoes.forEach(function (s) { tb.appendChild(self._grupo(doc, ctx, md, s, !!rec[s.grupo])); });
       /* as seções de fora do registro (orçamento, estilo, abertura…), só com uma peça */
       /* ELEVAR (js/bimelevarui.js, 15/10/2026): Elevação da base/do topo (e o nível de referência) da peça que NÃO está
@@ -972,7 +975,7 @@
       try { var HCf = global.HidCaixaFicha, sCf = HCf && HCf.secaoPaleta ? HCf.secaoPaleta(md.ids) : null; if (sCf) tb.appendChild(self._grupoExtra(doc, sCf, !!rec["extra:" + sCf.nome])); } catch (eCf) {}
       /* BOCAS DA CAIXA (18/12/2026): o dado gravado fora da faixa (Entrada prof fundo demais) — aviso com os números e as duas correções (js/hidfambocas.js) */
       try { var HFBu = global.HidFamBocas, sFb = HFBu && HFBu.secaoPaleta ? HFBu.secaoPaleta(md.ids) : null; if (sFb) tb.appendChild(self._grupoExtra(doc, sFb, !!rec["extra:" + sFb.nome])); } catch (eFb) {}
-      if (md.ids.length === 1 && md.pecas[0].id === String(this._tela.uid).slice(5)) arr(typeof this._tela.extras === "function" ? this._tela.extras() : this._tela.extras).forEach(function (s) {   /* P2-C: extras pode ser função (fresca a cada pintura) */ tb.appendChild(self._grupoExtra(doc, s, !!rec["extra:" + s.nome])); });
+      fora.forEach(function (x) { if (!x || !x.topo) tb.appendChild(self._grupoExtra(doc, x, !!rec["extra:" + x.nome])); });   /* P2-C: extras pode ser função (fresca a cada pintura) */
       raiz.appendChild(tb);
       if (ctx.res.avisos && ctx.res.avisos.length) {
         var av = ctx.res.avisos.filter(function (a) { return md.pecas.some(function (p) { return a.indexOf(p.id) >= 0; }); });

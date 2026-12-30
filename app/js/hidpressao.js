@@ -369,6 +369,9 @@
   function ordemEscolha(x, y) { return (num(x.potencia_cv, 0) - num(y.potencia_cv, 0)) || ((num(x.Hd, 0) - num(x.HnecD, 0)) - (num(y.Hd, 0) - num(y.HnecD, 0))) || (x.Qop - y.Qop); }
   /* tubo do RAMO de cada bomba (do coletor ao bocal e de volta): DN do BOCAL do fabricante — o HidAF não troca */
   var RE_RAMO = /^pz\d+-u\d+-/;
+  /* ⚠ 29/12/2026: o barrilete AUTOMÁTICO nasce com 0,5 % de caimento (4 mm em 0,85 m). Exigir as pontas na mesma cota recusava todo barrilete traçado pelo sistema, e o
+     pressurizador só entrava em tubo desenhado à mão. Até 2 % é barrilete; acima disso já é tubo inclinado e a derivação não fecha em esquadro. */
+  var CAIMENTO_MAX = 0.02;   // hid:ok limite de desenho (barrilete automático 0,5 %)
   function travado(id) { return RE_RAMO.test(txt(id)); }
 
   /* ======================================================== TRAÇADO DA INSTALAÇÃO (ops) */
@@ -397,6 +400,14 @@
     }
     return v == null ? null : { leq_m: Number(v), fonte: D().perdas.fonte, linha: P0.linha, pol: pol };
   }
+  /* SUCÇÃO MAIS LARGA QUE O BOCAL (29/12/2026): com válvula de descarga na linha passam 1,7 L/s, e o tubo no DN do bocal (25) corria a 4 m/s — a água chegava na bomba com pressão
+     negativa e nenhum pressurizador servia. O tubo cresce até a água andar a 1 m/s, nunca acima do DN da linha, e reduz junto da união. Vazão pequena fica como era. */
+  var V_SUCCAO = 1, REDUCAO_SUC = 0.1;   // hid:ok decisão RA: 1 m/s na sucção; 10 cm de tubo para a bucha de redução
+  function dnSuccao(dnS, dnL, Q_m3h) {
+    var L = [20, 25, 32, 40, 50, 60, 75, 85, 110].filter(function (d) { return d >= dnS && d <= Math.max(dnS, dnL); }), q = num(Q_m3h, 0) / S_H, i;   // hid:ok DN comerciais do PVC soldável
+    for (i = 0; i < L.length - 1; i++) { var di = L[i] * 0.85 / MM; if (q / (Math.PI * di * di / 4) <= V_SUCCAO) break; }   // hid:ok diâmetro interno ≈ 85 % do DN (lado seguro)
+    return L[i] || dnS;
+  }
   /* cfg = { R (BimInst.rede), trecho (id), s1 (m de p1 até a derivação de entrada), modelo, n, lado (+1|−1), yPiso, pref, origemPiso } */
   function instalacao(cfg) {
     var m = cfg.modelo, B = BI(), out = { ok: false, ops: [], pecas: [], avisos: [], decisoes: [], itens: [], geometria: null, motivo: null };
@@ -404,34 +415,54 @@
     if (!t || !m) { out.motivo = "trecho " + cfg.trecho + " ou modelo não encontrado"; return out; }
     /* o pedaço do trecho no sentido do ESCOAMENTO (de → para, do HidAF): S1 a montante, S2 a jusante */
     var A0 = cfg.de || t.p1, B0 = cfg.para || t.p2, Lseg = dist(A0, B0);
-    var u = unit(A0, B0); u = { x: u.x, y: 0, z: u.z }; var Lu0 = Math.sqrt(u.x * u.x + u.z * u.z); u = { x: u.x / Lu0, y: 0, z: u.z / Lu0 };
+    /* DESCIDA (29/12/2026): a caixa que desce direto, sem barrilete. O desvio fica na vertical, a entrada sai por cima e a saída volta por baixo, a `w0` da prumada; quem
+       chama escolhe para que lado (cfg.u), porque a linha não tem direção em planta */
+    var vert = Math.abs(B0.y - A0.y) > Math.max(Math.abs(B0.x - A0.x), Math.abs(B0.z - A0.z));
+    var u = vert ? (cfg.u || { x: 1, y: 0, z: 0 }) : unit(A0, B0); u = { x: u.x, y: 0, z: u.z }; var Lu0 = Math.sqrt(u.x * u.x + u.z * u.z); u = { x: u.x / Lu0, y: 0, z: u.z / Lu0 };
     var vL = { x: -u.z, y: 0, z: u.x }, lado = cfg.lado < 0 ? -1 : 1, v = { x: vL.x * lado, y: 0, z: vL.z * lado };
     var rot = Math.atan2(-u.z, u.x);
     var pref = cfg.pref || "pz1", n = Math.max(1, num(cfg.n, 1)), mat = t.material, dnL = t.dn;
     var cs = m.conexoes, sc = cs.succao, rc = cs.recalque, dnS = dnDaPol(sc.pol) || dnL, dnR = dnDaPol(rc.pol) || dnL;
     var LuN = geo("comprimentoUniao"), nip = geo("folgaAcessorio") / 2 + EPS, tAS = geo("trechoAntesSuccao"), tDB = geo("trechoDepoisBomba"), esp = geo("esperaSaida");
+    var dnE = dnSuccao(dnS, dnL, cfg.Q_m3h); if (dnE > dnS) tAS += REDUCAO_SUC;
     var hBase = geo("baseAltura"), w0 = geo("afastamentoLinha"), Lac = B.ACESSORIO_PADRAO, fol = geo("folgaAcessorio"), hMinAc = geo("alturaMinimaAcessorios");
     var dim = m.dimensoes || {}, Lp = num(dim.comprimento, 0) / MM, Wp = num(dim.largura, 0) / MM, Hp = num(dim.altura, 0) / MM, passo = Wp + geo("passoEntreBombas");
     var yBase = cfg.yPiso + hBase, ys = yBase + num(sc.y, 0) / MM;
     /* ao longo de u, a partir de S1: derivação → curva de descida → trecho reto → niple → união → boca de sucção */
     var aSuc = tAS + LuN + nip, aFim = aSuc + Lp, s2 = aFim + tDB;
-    var S1 = soma(A0, u, cfg.s1), S2 = soma(S1, u, s2), yt = S1.y;
+    /* as derivações caem NO EIXO do tubo, com o caimento dele: em cota nivelada o tê ficava milímetros fora da linha e não ligava */
+    function naLinha(d) { if (vert) return { x: A0.x, y: A0.y + (B0.y > A0.y ? d : -d), z: A0.z }; var q = soma(A0, u, d); q.y = A0.y + (B0.y - A0.y) * d / (Lseg * Lu0); return q; }   // Lseg · Lu0 = comprimento em planta
+    var S1 = naLinha(cfg.s1), S2v = null, S2 = naLinha(cfg.s1 + s2), yt = Math.max(S1.y, S2.y), sBp = cfg.s1 + s2 / 2;
+    if (vert) {
+      var dBp = Lac + 2 * fol;
+      if (cfg.s1 < fol - EPS || cfg.s1 + dBp > Lseg - fol + EPS) { out.motivo = "a descida " + t.id + " (" + f2(Lseg) + " m livres) não comporta o registro do desvio (" + f2(dBp + 2 * fol) + " m)"; return out; }
+      S2v = naLinha(cfg.s1 + dBp); s2 = w0; S2 = soma(S2v, u, s2); yt = Math.max(S1.y, S2.y); sBp = cfg.s1 + dBp / 2;
+    }
     function W(O, lx, ly, lz) { return { x: O.x + u.x * lx + vL.x * lz, y: O.y + ly, z: O.z + u.z * lx + vL.z * lz }; }
     var dirRec = txt(rc.dir), recY = dirRec === "+y";
     var yRec0 = recY ? yBase + num(rc.y, 0) / MM + nip + LuN : yBase + num(rc.y, 0) / MM;
     /* ⚠ só o RECALQUE sobe ao coletor de saída (yh); a SUCÇÃO fica na cota do barrilete (afogada): na 1ª versão os dois
        coletores subiam a yh e o de entrada passava acima do nível d'água — pressão negativa, a bomba perde a escorva */
     var yh = Math.max(yt, yRec0 + hMinAc, yBase + Hp + fol);
-    if (cfg.s1 < fol - EPS || cfg.s1 + s2 > Lseg - fol) { out.motivo = "o trecho " + t.id + " (" + f2(Lseg) + " m livres) não comporta o conjunto (" + f2(s2 + 2 * fol) + " m)"; return out; }
+    /* 29/12/2026 (pedido 261): BARRILETE CURTO. O comprimento da bomba só era exigido da linha porque o coletor de saída descia depois do motor. Como a bomba fica AO LADO da linha
+       (w0) e o recalque corre por cima dela (yh), a saída pode voltar e descer logo depois do registro do desvio: a linha só precisa comportar esse registro com as folgas dele.
+       ⚠ Só com o recalque acima da linha: no mesmo nível, a volta cairia em cima do coletor de entrada. */
+    if (!vert && cfg.s1 >= fol - EPS && cfg.s1 + s2 > Lseg - fol && Lseg - fol - cfg.s1 >= Lac + 2 * fol - EPS) {
+      if (yh < yt + fol) yh = yt + fol;
+      s2 = Lseg - fol - cfg.s1; S2 = naLinha(cfg.s1 + s2); sBp = cfg.s1 + s2 / 2; out.avisos.push("barrilete curto: a saída da bomba volta por cima dela e entra na linha logo depois do desvio");
+    }
+    if (!vert && (cfg.s1 < fol - EPS || cfg.s1 + s2 > Lseg - fol + EPS)) { out.motivo = "o trecho " + t.id + " (" + f2(Lseg) + " m livres) não comporta o conjunto (" + f2(s2 + 2 * fol) + " m)"; return out; }
     var ops = out.ops, k = 0;
     function trecho(id, a, b, dn) { if (dist(a, b) < EPS) return null; var o = { op: "trecho", id: id, sistema: "agua_fria", material: mat, dn: dn, p1: pt(a), p2: pt(b), pz: pref }; ops.push(o); out.pecas.push(id); return o; }
     function acess(id, fam, tipo, tr, centro) { var o = { op: "acessorio", id: id, famId: fam, tipoId: tipo, trecho: tr.id, novoId: id + "-t", x: r4(centro.x), y: r4(centro.y), z: r4(centro.z), comprimento: Lac, pz: pref }; ops.push(o); out.pecas.push(id); return o; }
     function fam(id, famId, tipoId, p, rotY, inst) { var o = { op: "familia", id: id, famId: famId, tipoId: tipoId, x: r4(p.x), y: r4(p.y), z: r4(p.z), rotY: r4(rotY), inst: inst || {}, pz: pref }; ops.push(o); out.pecas.push(id); return o; }
     /* by-pass: o trecho original entre S1 e S2, com registro normalmente fechado no meio */
-    acess(pref + "-bp-rg", REG.fam, REG.tipo, t, soma(S1, u, s2 / 2));
+    acess(pref + "-bp-rg", REG.fam, REG.tipo, t, naLinha(sBp));
+    if (yh > S2.y + EPS && yh < S2.y + fol) yh = S2.y + fol;   /* nunca um toco de milímetros entre a linha com caimento e o coletor de saída */
     /* subida/descida até a cota dos coletores */
     var H1 = S1, H2 = S2;
-    if (yh > yt + EPS) { H2 = { x: S2.x, y: yh, z: S2.z }; trecho(pref + "-cs-v", H2, S2, dnL); }
+    if (yh > S2.y + EPS) { H2 = { x: S2.x, y: yh, z: S2.z }; trecho(pref + "-cs-v", H2, S2, dnL); }
+    if (S2v) trecho(pref + "-cs-h", S2, S2v, dnL);   /* da descida da saída de volta à prumada */
     var ultimo = w0 + (n - 1) * passo;
     trecho(pref + "-ce", H1, soma(H1, v, ultimo), dnL);   /* coletor de entrada (sucção) */
     trecho(pref + "-cs", soma(H2, v, ultimo), H2, dnL);   /* coletor de saída (recalque) */
@@ -445,10 +476,11 @@
       fam(pu + "-bomba", famIdDe(m), "t-" + m.id, O, rot, k === 0 && cfg.selecao ? { pzSel: cfg.selecao } : {});
       bombas.push({ id: pu + "-bomba", origem: O, reserva: k > 0 });
       /* sucção: (sobe/desce do coletor à cota do eixo), reto com o registro de entrada, união, niple até a boca */
-      if (Math.abs(D0.y - C0.y) > EPS) trecho(pu + "-sd", D0, C0, dnS); else C0 = D0;
+      if (Math.abs(D0.y - C0.y) > EPS) trecho(pu + "-sd", D0, C0, dnE); else C0 = D0;
       var Ua = soma(Psuc, u, -(nip + LuN));
-      var hz = trecho(pu + "-sh", C0, Ua, dnS);
-      acess(pu + "-rs", REG.fam, REG.tipo, hz, soma(C0, u, dist(C0, Ua) / 2));
+      var Uq = dnE > dnS ? soma(Ua, u, -REDUCAO_SUC) : Ua, hz = trecho(pu + "-sh", C0, Uq, dnE);
+      if (dnE > dnS) trecho(pu + "-sq", Uq, Ua, dnS);
+      acess(pu + "-rs", REG.fam, REG.tipo, hz, soma(C0, u, dist(C0, Uq) / 2));
       fam(pu + "-us", PREF + "uniao", uniTipo(dnS), Ua, rot, { DN: dnS, Comprimento: LuN, Vertical: false });
       trecho(pu + "-sn", soma(Ua, u, LuN), Psuc, dnS);
       /* recalque: bocal → niple → união → (toco) → subida com retenção e registro → coletor de saída */
@@ -487,7 +519,8 @@
     var dr0 = { op: "peca", id: pref + "-dreno", peca: "ralo_seco", sistema: "esgoto", x: r4(Od.x), y: r4(Od.y), z: r4(Od.z), pz: pref };
     ops.push(dr0); out.pecas.push(dr0.id);
     out.geometria = { S1: pt(S1), S2: pt(S2), u: u, v: v, yh: r4(yh), ys: r4(ys), yBase: r4(yBase), comprimento: r4(s2), bombas: bombas, rotY: rot,
-                      caixa: { a: pt(soma({ x: S1.x, y: cfg.yPiso, z: S1.z }, v, w0 - Wp)), b: pt(soma(soma({ x: S1.x, y: yh, z: S1.z }, v, ultimo + Wp), u, s2)) } };
+                      caixa: { a: pt(soma({ x: S1.x, y: cfg.yPiso, z: S1.z }, v, w0 - Wp)), b: pt(soma(soma({ x: S1.x, y: yh, z: S1.z }, v, ultimo + Wp), u, Math.max(s2, aFim))) } };
+    out.dnSuccao = dnE;
     out.ok = true;
     return out;
   }
@@ -502,9 +535,27 @@
     var fi = af && af.alimentacao && af.alimentacao.famInst; if (!fi) return null;
     return arr(est && est.familias).filter(function (f) { return f.id === fi; })[0] || null;
   }
+  /* ⚠ a prumada da coluna fica DENTRO da parede: o ponto não cai em ambiente nenhum (o contorno é a face interna). Vale o ambiente encostado, à distância em que a bomba fica da linha */
+  function acimaDoTeto(L, p) {
+    var a = L.filter(function (x) { return x.calc.topo != null && isFinite(Number(x.calc.topo)) && p.y > Number(x.calc.topo) + EPS; }).sort(function (x, y) { return Number(y.calc.topo) - Number(x.calc.topo); })[0];
+    return a ? { y: Number(a.calc.topo), origem: "sobre o teto do ambiente " + (a.nome || a.id) + " (cota " + f2(Number(a.calc.topo)) + " m): confira o apoio da base", sobreTeto: true } : null;
+  }
+  function distBorda(p, poli) {
+    var m = Infinity;
+    for (var i = 0, j = poli.length - 1; i < poli.length; j = i++) {
+      var ax = Number(poli[j].x != null ? poli[j].x : poli[j][0]), az = Number(poli[j].z != null ? poli[j].z : poli[j][1]), bx = Number(poli[i].x != null ? poli[i].x : poli[i][0]), bz = Number(poli[i].z != null ? poli[i].z : poli[i][1]);
+      var dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz, k = L2 > 0 ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / L2)) : 0, ex = p.x - ax - dx * k, ez = p.z - az - dz * k;
+      m = Math.min(m, Math.sqrt(ex * ex + ez * ez));
+    }
+    return m;
+  }
   function pisoEm(est, p, yRes) {
     var amb = arr(est && est.ambientes).filter(function (a) { return a && a.calc && arr(a.calc.contorno).length > 2 && isFinite(Number(a.calc.base)) && Number(a.calc.base) <= p.y + EPS && dentro(p, a.calc.contorno); })
       .sort(function (a, b) { return Number(b.calc.base) - Number(a.calc.base); })[0];
+    /* ⚠ tubo ACIMA do teto do ambiente está no vão da cobertura, não dentro dele: o barrilete sobre o banheiro era recusado como "dentro de banheiro" e o piso saía 3 m abaixo da bomba.
+       O apoio passa a ser o topo do ambiente (laje ou forro com reforço), e o recado diz que esse apoio precisa ser conferido. */
+    var teto = acimaDoTeto(amb ? [amb] : arr(est && est.ambientes).filter(function (a) { return a && a.calc && arr(a.calc.contorno).length > 2 && distBorda(p, a.calc.contorno) <= geo("afastamentoLinha"); }), p);
+    if (teto) return teto;
     if (amb) return { y: Number(amb.calc.base), origem: "piso do ambiente " + (amb.nome || amb.id), ambiente: amb };
     /* laje do BIM sob o trecho (o topo mais alto que não passa do tubo) */
     var laje = null;
@@ -550,11 +601,11 @@
     return { chave: chave, qtd: qtd, descricao: descricao, codigo: s.pendente ? null : s.codigo, sinapiDescricao: s.descricao || null, unidade: s.unidade || "UN", preco: s.pendente ? null : s.preco, motivo: s.pendente ? s.motivo : null, tipo: s.tipo || null };
   }
   /* lista de material do conjunto (o que NÃO sai do quantitativo de tubos do BimInst) */
-  function itensConjunto(m, n) {
+  function itensConjunto(m, n, dnE) {
     var sp = txt(m.conexoes.succao.pol), rp = txt(m.conexoes.recalque.pol), lst = [];
     lst.push(comMercado(item("pressurizador|-", n, "Pressurizador " + m.fabricante + " " + m.modelo + " (" + n + " un: " + (n > 1 ? "1 em operação + " + (n - 1) + " reserva" : "operação") + ")"), "pressurizador|" + m.id));
     var dS = dnDaPol(sp), dR = dnDaPol(rp);
-    lst.push(item("registro_esfera_pvc|" + dS, n, "Registro de esfera PVC soldável DN " + dS + " (entrada de cada bomba)"));
+    lst.push(item("registro_esfera_pvc|" + (dnE || dS), n, "Registro de esfera PVC soldável DN " + (dnE || dS) + " (entrada de cada bomba)"));
     lst.push(item("registro_esfera_pvc|" + dR, n + 1, "Registro de esfera PVC soldável DN " + dR + " (saída de cada bomba + by-pass)"));
     lst.push(comMercado({ chave: "retencao_pvc", qtd: n, descricao: "Válvula de retenção de PVC soldável DN " + dR + " (saída de cada bomba)", codigo: null, preco: null, motivo: "sem composição SINAPI de retenção de PVC (a SINAPI só tem a de bronze)" }, "retencao_pvc|" + dR));
     lst.push(item("uniao|" + sp, n, "União roscável " + sp + "\" (sucção)"));
@@ -587,13 +638,30 @@
     /* trecho de inserção: o MAIS FUNDO do caminho comum que é tubo horizontal, comporta o conjunto, está na faixa do nível do
        reservatório ("junto à saída") e não fica dentro de banheiro/lavabo */
     var cand = null;
-    comum.forEach(function (t) {
-      var g = trPorId[t.id]; if (!g || t.tipo !== "tubo" || g.vertical || !t.pDe || !t.pPara || Math.abs(t.pDe.y - t.pPara.y) > EPS || dist(t.pDe, t.pPara) < Lmin) return;
-      if (yRes != null && Math.abs(g.p1.y - yRes) > faixa) return;
-      var meio = { x: (g.p1.x + g.p2.x) / 2, y: g.p1.y, z: (g.p1.z + g.p2.z) / 2 }, amb = pisoEm(est, meio, yRes);
-      if (amb && amb.ambiente && RE_BANHEIRO.test(txt(amb.ambiente.nome))) return;
-      cand = { t: t, g: g, piso: amb };
-    });
+    function procura(Lm) {
+      comum.forEach(function (t) {
+        var g = trPorId[t.id]; if (!g || t.tipo !== "tubo" || g.vertical || !t.pDe || !t.pPara || Math.abs(t.pDe.y - t.pPara.y) > CAIMENTO_MAX * dist(t.pDe, t.pPara) || dist(t.pDe, t.pPara) < Lm - EPS) return;
+        var meio = { x: (g.p1.x + g.p2.x) / 2, y: g.p1.y, z: (g.p1.z + g.p2.z) / 2 }, amb = pisoEm(est, meio, yRes);
+        /* no vão da cobertura, sob a caixa, qualquer altura é "junto à saída do reservatório" */
+        if (yRes != null && Math.abs(g.p1.y - yRes) > faixa && !(amb && amb.sobreTeto && g.p1.y < yRes)) return;
+        if (amb && amb.ambiente && RE_BANHEIRO.test(txt(amb.ambiente.nome))) return;
+        cand = { t: t, g: g, piso: amb };
+      });
+    }
+    /* sem barrilete: a descida da caixa, no pedaço que fica acima do piso (ou do teto) onde a bomba se apoia */
+    function procuraDescida(Lm) {
+      comum.forEach(function (t) {
+        var g = trPorId[t.id]; if (cand || !g || t.tipo !== "tubo" || !t.pDe || !t.pPara || t.pDe.y - t.pPara.y < Lm - EPS || Math.abs(t.pDe.x - t.pPara.x) > EPS || Math.abs(t.pDe.z - t.pPara.z) > EPS) return;
+        var amb = pisoEm(est, t.pDe, yRes); if (!amb) return;
+        if (yRes != null && Math.abs(t.pDe.y - yRes) > faixa && !(amb.sobreTeto && t.pDe.y < yRes)) return;
+        if (amb.ambiente && RE_BANHEIRO.test(txt(amb.ambiente.nome))) return;
+        var y1 = Math.max(t.pPara.y, amb.y + geo("baseAltura")); if (t.pDe.y - y1 < Lm - EPS) return;
+        cand = { t: t, g: g, piso: amb, de: t.pDe, para: { x: t.pDe.x, y: y1, z: t.pDe.z } };
+      });
+    }
+    /* primeiro o trecho que comporta o conjunto inteiro; sem ele, o barrilete curto (a saída volta por cima da bomba: ver instalacao) */
+    var Lcurto = geo("folgaAcessorio") * 4 + BI().ACESSORIO_PADRAO;   // hid:ok quatro folgas: duas por acessório
+    procura(Lmin); if (!cand) procura(Lcurto); if (!cand) procuraDescida(Lcurto);   // hid:ok folga da ponta + folga·registro·folga do desvio + folga da ponta
     var Qd = cand ? num(cand.t.vazao_ls, 0) * S_H / LS : null;
     /* curva do sistema: tudo escalado pela vazão do trecho de inserção (s = Q/Qd) */
     function Jrel(t, s) { if (!(t.vazao_ls > 0) || t.di_mm == null) return 1; var a = PD.distribuida(t.vazao_ls * s, t.di_mm / MM, 1, t.material, "pressurização"), b = PD.distribuida(t.vazao_ls, t.di_mm / MM, 1, t.material, "pressurização"); return a && b && b.J > 0 ? a.J / b.J : 1; }
@@ -665,7 +733,7 @@
     var opC = { id: "c", titulo: "Pressurizador (catálogo do fabricante)", ops: [], custo: null, consequencia: "", resolve: false };
     var opD = { id: "d", titulo: "Sistema de pressurização predial (conjunto com tanque)", ops: [], custo: null, consequencia: "", resolve: false };
     if (!cand) {
-      opC.consequencia = "não há trecho HORIZONTAL junto à saída do reservatório (faixa de ±" + f2(faixa) + " m do nível dele), fora de banheiro, com " + f2(Lmin) + " m livres no caminho até " + nomes + ": desenhe esse trecho (barrilete) e dimensione de novo";
+      opC.consequencia = "não há lugar para ele entre a caixa e o teto: precisa de um tubo com " + f2(Lcurto) + " m livres (barrilete ou descida) junto à saída do reservatório, fora de banheiro, no caminho até " + nomes;
       opD.consequencia = opC.consequencia;
     } else if (yPiso == null) {
       opC.consequencia = "sem piso conhecido sob o trecho " + cand.t.id + " (ambiente do BIM ou base do reservatório): o pressurizador não tem onde apoiar"; opD.consequencia = opC.consequencia;
@@ -680,20 +748,21 @@
       function preencher(op, filtro, rot) {
         var ls = sel.linhas.filter(function (l) { return filtro(l.modelo); }), aps = ls.filter(function (l) { return l.aprovada; }).sort(ordemEscolha);
         var esc = aps.filter(function (l) { return rotavel(l.modelo); })[0];
-        if (!ls.length) { op.consequencia = "nenhum " + rot + " no catálogo extraído (dados-fonte/hidro/catalogos/pressurizadores)"; return; }
+        if (!ls.length) { op.consequencia = "nenhum " + rot + " no catálogo"; return; }
         if (!esc && aps.length) { op.consequencia = "atendem na curva mas não dá para modelar com a volumetria do produto: " + aps.map(function (l) { return l.nome + " (" + motivoNaoModela(l.modelo) + ")"; }).join(" · "); return; }
         if (!esc) { op.consequencia = "nenhum " + rot + " do catálogo atende Q = " + f2(Qd) + " m³/h com H = " + f2(Hnec(Qd)) + " m: " + ls.map(function (l) { return l.nome + " (" + l.motivos.join("; ") + ")"; }).join(" · "); return; }
-        var lados = [1, -1], inst = null, ladoOk = null;
+        var lados = cand.para ? [[1, 0], [-1, 0], [0, 1], [0, -1]].reduce(function (l, d) { return l.concat([{ l: 1, u: { x: d[0], y: 0, z: d[1] } }, { l: -1, u: { x: d[0], y: 0, z: d[1] } }]); }, []) : [{ l: 1 }, { l: -1 }], inst = null, ladoOk = null;
         for (var i = 0; i < lados.length && !inst; i++) {
-          var s1 = geo("folgaAcessorio");
-          var tent = instalacao({ R: Rr, trecho: cand.t.id, de: cand.t.pDe, para: cand.t.pPara, s1: s1, modelo: esc.modelo, n: nB, lado: lados[i], yPiso: yPiso, pref: "pz1", selecao: retrato(caso, sel, esc, [opA, opB]) });
-          if (tent.ok && !colide(est, tent.geometria)) { inst = tent; ladoOk = lados[i]; }
+          /* na descida, a tomada da bomba fica o mais BAIXA possível: logo na saída da caixa a água ainda não tem altura e o coletor de entrada trabalhava em vácuo */
+          var s1 = geo("folgaAcessorio"); if (cand.para) s1 = Math.max(s1, dist(cand.de, cand.para) - 3 * geo("folgaAcessorio") - BI().ACESSORIO_PADRAO);   // hid:ok folga·registro·folga do desvio + folga da ponta
+          var tent = instalacao({ R: Rr, trecho: cand.t.id, de: cand.t.pDe, para: cand.para || cand.t.pPara, u: lados[i].u, s1: s1, modelo: esc.modelo, n: nB, lado: lados[i].l, yPiso: yPiso, Q_m3h: Qd, pref: "pz1", selecao: retrato(caso, sel, esc, [opA, opB]) });
+          if (tent.ok && !colide(est, tent.geometria) && !bateEmPeca(est, avaliarFam, tent.geometria)) { inst = tent; ladoOk = lados[i].l; }
           else if (tent.ok && !inst && i === lados.length - 1) { inst = tent; inst.avisos.push("as duas laterais da linha têm parede/equipamento na faixa de manutenção (" + f2(geo("acessoManutencao")) + " m): conferir o acesso"); }
           else if (!tent.ok && i === lados.length - 1 && !inst) op.consequencia = tent.motivo;
         }
         if (!inst) return;
         op.resolve = true; op.ops = inst.ops; op.pecas = inst.pecas; op.escolha = esc; op.instalacao = inst;
-        op.itens = itensConjunto(esc.modelo, nB);
+        op.itens = itensConjunto(esc.modelo, nB, inst.dnSuccao);
         op.custo = custoItens(op.itens);
         var el = esc.modelo.eletrica || {};
         op.consequencia = nB + " × " + esc.nome + " (" + (nB > 1 ? "1 + " + (nB - 1) + " reserva, NBR 5626:2020 6.5.11.2" : "1") + "), ponto de operação " + f2(esc.Qop) + " m³/h × " + f2(esc.Hop) + " m; ponto de força " + arr(el.tensao_V).join("/") + " V" +
@@ -719,6 +788,18 @@
     });
     res.pressurizacao = info;
     return info;
+  }
+  /* a caixa d'água e os outros equipamentos também ocupam lugar: com o barrilete curto a bomba fica logo abaixo da caixa, e o lado livre é o de fora */
+  function bateEmPeca(est, avaliarFam, g) {
+    if (!g || typeof avaliarFam !== "function") return false;
+    var a = g.caixa.a, b = g.caixa.b, G = [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z)];
+    return arr(est && est.familias).some(function (f) {
+      var av = null; try { av = avaliarFam(f.famId, f.tipoId, f.inst || {}); } catch (e) { av = null; }
+      var c = av && (av.caixaObstaculo || av.caixa); if (!c || !isFinite(c.x0) || !isFinite(c.x1)) return false;
+      var cs = Math.cos(num(f.rotY, 0)), sn = Math.sin(num(f.rotY, 0)), X = [], Z = [];
+      [[c.x0, c.z0], [c.x1, c.z0], [c.x0, c.z1], [c.x1, c.z1]].forEach(function (q) { X.push(num(f.x, 0) + q[0] * cs + q[1] * sn); Z.push(num(f.z, 0) - q[0] * sn + q[1] * cs); });
+      return Math.max.apply(null, X) > G[0] + EPS && Math.min.apply(null, X) < G[3] - EPS && Math.max.apply(null, Z) > G[2] + EPS && Math.min.apply(null, Z) < G[5] - EPS && num(f.y, 0) + c.y1 > G[1] + EPS && num(f.y, 0) + c.y0 < G[4] - EPS;   // hid:ok índices da caixa envolvente
+    });
   }
   /* parede ou equipamento dentro da faixa de manutenção do conjunto */
   function colide(est, g) {

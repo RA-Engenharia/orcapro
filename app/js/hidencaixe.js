@@ -937,7 +937,91 @@
     return res;
   }
 
-  var HidEncaixe = { VERSAO: 1, radial: radial, fundirAlinhados: fundirAlinhados, folgar: folgar, deficits: deficits, passantes: passantes, passantesDeRede: passantesDeRede, afastarTomadas: afastarTomadas, TOL: TOL, MARGEM: MARGEM };
+  /* ⚠ AFASTAR O RALO QUE O PRÓPRIO TRAÇAR PÔS (pedido 261, 29/12/2026). Roteiro do defeito: o ralo do chuveiro nasceu a 16,2 cm do tubo principal; entre a boca dele e
+     a junção de 45° faltavam 15 mm e o cartão mandava a pessoa "afastar a peça e traçar de novo". Quem escolheu aquele lugar foi o sistema: ele anda 1 ou 2 cm.
+     Puro: devolve as propostas; quem aplica só aceita a que diminui o que falta (folgar de novo). A peça que a PESSOA pôs nunca entra em podeMover. */
+  var AFASTA_MAX = 0.03;   // hid:ok até 3 cm: acima disso é mudar o ralo de lugar, e aí quem decide é a pessoa
+  function afastarPeca(plano, pend, pecas, podeMover) {
+    function arr(a) { return Array.isArray(a) ? a : []; }
+    var trs = arr(plano).filter(function (o) { return o && o.op === "trecho" && o.p1 && o.p2; }), out = [];
+    function perto(a, b) { return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.z - b.z, 2)) <= 0.02; }   // hid:ok 2 cm em planta = a ponta é da peça
+    function r4p(v) { return Math.round(v * 1e4) / 1e4; }
+    arr(pend).forEach(function (pe) {
+      if (!pe || !(pe.mm > 0)) return; var U = trs.filter(function (t) { return String(t.id) === String(pe.trecho); })[0]; if (!U) return;
+      ["p1", "p2"].forEach(function (k) {
+        var P = arr(pecas).filter(function (c) { return podeMover[String(c.id)] && perto(c, U[k]); })[0]; if (!P) return;
+        var ko = k === "p1" ? "p2" : "p1", J = U[ko], dx = U[k].x - J.x, dz = U[k].z - J.z, L = Math.sqrt(dx * dx + dz * dz); if (L < 0.02) return;   // hid:ok trecho em pé não se afasta em planta
+        /* o tubo principal: quem passa pela junção na outra ponta, na horizontal e fora do alinhamento de U */
+        var tr = trs.filter(function (t) { if (t === U || t.sistema !== U.sistema) return false; var q = [t.p1, t.p2].some(function (p) { return Math.abs(p.x - J.x) + Math.abs(p.y - J.y) + Math.abs(p.z - J.z) <= 0.003; }); if (!q) return false; var ax = t.p2.x - t.p1.x, az = t.p2.z - t.p1.z, l = Math.sqrt(ax * ax + az * az); return l > 0.05 && Math.abs(ax * dx + az * dz) / (l * L) < 0.98; })[0]; if (!tr) return;   // hid:ok tolerâncias de coincidência e de alinhamento
+        var ux = tr.p2.x - tr.p1.x, uz = tr.p2.z - tr.p1.z, lu = Math.sqrt(ux * ux + uz * uz); ux /= lu; uz /= lu;
+        var pr = dx * ux + dz * uz, vx = dx - pr * ux, vz = dz - pr * uz, lv = Math.sqrt(vx * vx + vz * vz); if (lv < 0.02) return; vx /= lv; vz /= lv;   // hid:ok U no eixo do principal
+        var seno = lv / L, d = Math.ceil((pe.mm / 1000 * seno + 0.001) * 1000) / 1000; if (d > AFASTA_MAX) return;   // hid:ok mm → m, com 1 mm de sobra
+        var anda = (pr / lv) * d, nP = { x: r4p(P.x + vx * d), z: r4p(P.z + vz * d) }, nJ = { x: r4p(J.x - ux * anda), z: r4p(J.z - uz * anda) }, iT = (tr.p2.y - tr.p1.y) / lu, muda = [], torto = false;
+        trs.forEach(function (t) {
+          ["p1", "p2"].forEach(function (q) {
+            var p = t[q], o = t[q === "p1" ? "p2" : "p1"], tx = p.x - o.x, tz = p.z - o.z, lt = Math.sqrt(tx * tx + tz * tz);
+            if (perto(p, P) && Math.abs(p.y - U[k].y) <= 0.05) {   // hid:ok 5 cm = chega na mesma boca
+              if (t !== U && (lt < 0.02 || Math.abs(tx * vz - tz * vx) / lt > 0.02)) torto = true;   /* o vizinho entortaria */   // hid:ok seno de 1°
+              muda.push({ id: String(t.id), k: q, p: { x: r4p(p.x + vx * d), y: p.y, z: r4p(p.z + vz * d) } });
+            } else if (Math.abs(p.x - J.x) + Math.abs(p.y - J.y) + Math.abs(p.z - J.z) <= 0.003) {   // hid:ok a junção
+              if (t !== U && (lt < 0.02 || Math.abs(tx * uz - tz * ux) / lt > 0.02)) torto = true;
+              muda.push({ id: String(t.id), k: q, p: { x: nJ.x, y: r4p(p.y - iT * anda), z: nJ.z } });
+            }
+          });
+        });
+        /* o trecho ficou mais comprido: para o caimento não cair abaixo do que tinha, tudo o que chega por ele sobe o que falta (décimos de milímetro); a prumada absorve */
+        var L2 = Math.sqrt(Math.pow(nP.x - nJ.x, 2) + Math.pow(nP.z - nJ.z, 2)), yJ = r4p(J.y - iT * anda), sobe = Math.ceil((yJ + (U[k].y - J.y) / L * L2 - U[k].y) * 1e4 - 1e-6) / 1e4;
+        if (sobe > 0) {
+          var visto = {}, fila = [U[k]]; visto[String(U.id)] = 1;
+          var sobePonta = function (t, q) { var m = muda.filter(function (x) { return x.id === String(t.id) && x.k === q; })[0]; if (!m) { m = { id: String(t.id), k: q, p: { x: t[q].x, y: t[q].y, z: t[q].z } }; muda.push(m); } m.p.y = r4p(m.p.y + sobe); };
+          sobePonta(U, k);
+          while (fila.length) {
+            var f = fila.shift();
+            trs.forEach(function (t) {
+              if (visto[String(t.id)] || t.sistema !== U.sistema) return;
+              ["p1", "p2"].forEach(function (q) {
+                if (visto[String(t.id)] || Math.abs(t[q].x - f.x) + Math.abs(t[q].y - f.y) + Math.abs(t[q].z - f.z) > 0.003) return;   // hid:ok mesma ponta
+                var o2 = q === "p1" ? "p2" : "p1"; visto[String(t.id)] = 1; sobePonta(t, q);
+                if (Math.abs(t.p1.x - t.p2.x) + Math.abs(t.p1.z - t.p2.z) > 0.01) { sobePonta(t, o2); fila.push(t[o2]); }   // hid:ok 1 cm em planta = prumada
+              });
+            });
+          }
+        }
+        if (!torto) out.push({ trecho: String(U.id), peca: String(P.id), x: nP.x, z: nP.z, d: d, muda: muda });
+      });
+    });
+    return out;
+  }
+
+  /* ⚠ DOIS DESVIOS SEGUIDOS COM UM TOCO NO MEIO (pedido 261, 29/12/2026): o ramal do lavatório fazia 45°, 7 cm de tubo e 45° de novo para entrar no principal. As duas conexões
+     nem cabem nos 7 cm, e um só desvio de 45° sai antes na mesma reta e chega ao mesmo ponto: some o toco e uma conexão. Puro: devolve as propostas; quem aplica confere com o folgar */
+  function tirarPerna(plano, pend, fixos) {
+    var trs = plano.filter(function (o) { return o && o.op === "trecho" && o.p1 && o.p2; }), out = [];
+    function igual(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) <= 0.003; }   // hid:ok mesma ponta
+    function un(a, b) { var x = b.x - a.x, z = b.z - a.z, l = Math.sqrt(x * x + z * z); return l > 0.02 ? { x: x / l, z: z / l, l: l } : null; }   // hid:ok 2 cm em planta: abaixo disso é prumada
+    function r4q(v) { return Math.round(v * 1e4) / 1e4; }
+    function dSeg(a, b, c, d) { var m = Infinity, i, j, N = 12; for (i = 0; i <= N; i++) for (j = 0; j <= N; j++) { var s = i / N, t = j / N, x = a.x + (b.x - a.x) * s - c.x - (d.x - c.x) * t, y = a.y + (b.y - a.y) * s - c.y - (d.y - c.y) * t, z = a.z + (b.z - a.z) * s - c.z - (d.z - c.z) * t; m = Math.min(m, Math.sqrt(x * x + y * y + z * z)); } return m; }   // hid:ok 12 × 12 amostras em tubo de poucos cm
+    pend.forEach(function (pe) {
+      if (!pe || !(pe.mm > 0)) return; var X = trs.filter(function (t) { return String(t.id) === String(pe.trecho); })[0]; if (!X || (X.sistema !== "esgoto" && X.sistema !== "pluvial")) return;
+      function noPonto(p, menos) { return trs.concat(fixos || []).filter(function (t) { return menos.indexOf(t) < 0 && t.p1 && t.p2 && (igual(t.p1, p) || igual(t.p2, p)); }); }
+      var antes = noPonto(X.p1, [X]), depois = noPonto(X.p2, [X]); if (antes.length !== 1 || depois.length !== 1) return;
+      var D1 = antes[0], D2 = depois[0]; if (!igual(D1.p2, X.p1) || !igual(D2.p1, X.p2) || trs.indexOf(D1) < 0 || trs.indexOf(D2) < 0) return;
+      var a0 = noPonto(D1.p1, [D1]); if (a0.length !== 1 || trs.indexOf(a0[0]) < 0 || !igual(a0[0].p2, D1.p1)) return; var A = a0[0];
+      if ([D1, D2, A].some(function (t) { return t.sistema !== X.sistema || Number(t.dn) !== Number(X.dn); })) return;
+      var u1 = un(D1.p1, D1.p2), u2 = un(D2.p1, D2.p2), uA = un(A.p1, A.p2); if (!u1 || !u2 || !uA || u1.x * u2.x + u1.z * u2.z < 0.999 || uA.x * u2.x + uA.z * u2.z < 0.7) return;   // hid:ok os dois desvios paralelos e o que fica com até 45°
+      var det = uA.x * -u2.z + uA.z * u2.x; if (Math.abs(det) < 0.1) return;   // hid:ok retas quase paralelas
+      var wx = D2.p1.x - A.p1.x, wz = D2.p1.z - A.p1.z, k = (wx * -u2.z + wz * u2.x) / det; if (!(k > 0.10 && k < uA.l)) return;   // hid:ok sobram 10 cm da reta que chega
+      var N = { x: r4q(A.p1.x + uA.x * k), y: r4q(A.p1.y + (A.p2.y - A.p1.y) * k / uA.l), z: r4q(A.p1.z + uA.z * k) };
+      /* outra ligação no pedaço da reta que sai (o tê da ventilação, a junção de outro ramal): não mexe */
+      if (trs.concat(fixos || []).some(function (t) { return t !== A && t !== D1 && t.p1 && [t.p1, t.p2].some(function (p) { return dSeg(p, p, N, A.p2) < 0.06; }); })) return;   // hid:ok 6 cm: a conexão que está nesse pedaço
+      var r = Number(X.dn) / 2000, meus = [A, D1, X, D2], alvo = noPonto(D2.p2, [D2]);   // hid:ok DN em mm → raio em m
+      if (trs.concat(fixos || []).some(function (t) { return meus.indexOf(t) < 0 && alvo.indexOf(t) < 0 && t.p1 && t.p2 && dSeg(N, D2.p1, t.p1, t.p2) < r + Number(t.dn || 0) / 2000 + 0.01; })) return;   // hid:ok 1 cm livre dos outros tubos
+      out.push({ trecho: String(X.id), apagar: [String(D1.id), String(X.id)], muda: [{ id: String(A.id), k: "p2", p: N }, { id: String(D2.id), k: "p1", p: N }] });
+    });
+    return out;
+  }
+
+  var HidEncaixe = { VERSAO: 1, afastarPeca: afastarPeca, tirarPerna: tirarPerna, radial: radial, fundirAlinhados: fundirAlinhados, folgar: folgar, deficits: deficits, passantes: passantes, passantesDeRede: passantesDeRede, afastarTomadas: afastarTomadas, TOL: TOL, MARGEM: MARGEM };
   global.HidEncaixe = HidEncaixe;
   if (typeof module !== "undefined" && module.exports) module.exports = HidEncaixe;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

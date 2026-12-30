@@ -989,6 +989,24 @@
     /* 1) o modelo LIMPO (sem as esperas dos kits nem o "ligar" anterior) */
     /* par.manter: as peças que a pessoa ajustou ou travou neste cômodo (js/hidmanter.js) — não saem na limpeza */
     var limpar = limpeza(ops0, ids, ambId).filter(function (o) { return !(par.manter && par.manter[String(o.id)]); });
+    /* ⚠ O CHUVEIRO EM DOBRO AO TRAÇAR DE NOVO (29/12/2026, achado no pedido 261). Roteiro do defeito: no 1º Traçar o chuveiro "sobe reto": a espera do kit some e a subida desce até o
+       ramal (kitVirado). No 2º, o ponto do chuveiro saía da 1ª op da subida (1,20 m), e não do que está no modelo (0,63 m): o ramal novo subia até 1,20 m POR CIMA da subida que já estava
+       lá. Tubo em dobro no desenho e no orçamento e, com o ramal alto, ponta solta. Antes de traçar, a espera e a subida voltam a ser as do kit, e o traçado decide de novo se sobe reto:
+       o 2º Traçar sai igual ao 1º. Quem a pessoa ajustou (par.manter) e a subida cuja água ficou não mudam. */
+    var todasV = K.achatar(ops0), estV = null, voltou = {};   /* voltou: a subida de antes (kitVirado) não entra no roteador, que lê as ops uma a uma e a tomava por obstáculo */
+     if (todasV.some(function (o) { return o && o.kitVirado && /-ch-sobe$/.test(txt(o.id)); })) ids.forEach(function (fid) {
+      estV = estV || BE().aplicar(ops0.concat(limpar));
+      var eh = function (o, re) { return o && o.op === "trecho" && String(o.kit) === String(fid) && o.p1 && o.p2 && re.test(txt(o.id)); }, todas = todasV;
+      var sobes = todas.filter(function (o) { return eh(o, /-ch-sobe$/); }), ult = sobes[sobes.length - 1]; if (!ult || !ult.kitVirado || (par.manter && par.manter[String(ult.id)])) return;
+      var sO = sobes.filter(function (o) { return !o.kitVirado; }).pop(), eO = todas.filter(function (o) { return eh(o, /-ch-espera$/) && !o.kitVirado; }).pop(); if (!sO || !eO) return;
+      var trs = arr(estV.instalacoes && estV.instalacoes.trechos), vivo = trs.filter(function (t) { return String(t.id) === String(ult.id); })[0];
+      if (!vivo || trs.some(function (t) { return String(t.id) === String(eO.id); })) return;
+      var pe = vivo.p1.y <= vivo.p2.y ? vivo.p1 : vivo.p2, peO = sO.p1.y <= sO.p2.y ? sO.p1 : sO.p2, topo = pe === vivo.p1 ? vivo.p2 : vivo.p1;
+      if (d2(pe, peO) > 0.002 || topo.y - peO.y < 0.02) return;   // hid:ok 2 mm: o aparelho não saiu do lugar; 2 cm: sobra tubo entre o pé e o registro
+      if (trs.some(function (t) { return t.sistema === "agua_fria" && String(t.id).indexOf("k" + fid + "-") !== 0 && [t.p1, t.p2].some(function (q) { return d2(q, pe) <= B.TOL && Math.abs(q.y - pe.y) <= B.TOL; }); })) return;
+      var nS = copia(sO), nE = copia(eO); nS.p1 = copia(peO); nS.p2 = { x: topo.x, y: topo.y, z: topo.z }; nS.dn = vivo.dn; nE.dn = vivo.dn;
+      limpar.push(nS, nE); voltou[String(nS.id)] = 1;
+    });
     /* 1b) REAPROVEITA a caixa sifonada / o ralo que o usuário pôs como FAMÍLIA no cômodo: vira a peça do traçado NO MESMO lugar e
        com o mesmo id (o traçado liga tubo em peça pelo cilindro de captura; a família só pelo ponto exato de cada conector).
        ⚠ ambParte "reaproveitada": o religar não a apaga (é do usuário) */
@@ -1701,6 +1719,25 @@
             }
             if (tE1 !== tE0) { decide("amb.agua.linha_caixa", "A descida de água do cômodo andou " + fcmAmb(Math.abs(tE1 - tE0)) + " cm na parede para ficar " + (tE1 === r4(pertoT) ? "na linha" : "afastada") + " da saída da caixa d'água, sem trecho curto entre conexões."); tE0 = tE1; }
           }
+          /* ⚠ A DESCIDA EM CIMA DO ELETRODUTO (pedido 261, 29/12/2026). Roteiro do defeito: o eletroduto do chuveiro corre dentro da mesma parede, 2,5 cm ao lado da descida; a coluna
+             do barrilete esbarrava nele e o banheiro inteiro ficava sem água ("desça à mão"). A tentativa "desviar" só mudava o ramal, nunca a descida. Agora, na tentativa que traz os
+             tubos do choque (desviarTubos), a descida anda pela parede até o primeiro lugar livre deles, com as regras de sempre: longe do canto, fora do vão e da descida do vizinho */
+          var volsD = arr(par.desviarTubos).length ? obst.familias.filter(function (v) { return v.famId === "tubo-existente" && v.y1 > piso + (aRG.ok ? aRG.valor : 0); }) : [];
+          if (!colKit && volsD.length) {
+            var rD = raio(50) + num(HR() && HR().GEO && HR().GEO.folga, 0) + 0.01;   // hid:ok DN 50 = o mínimo da coluna (decisão da RA) e 1 cm de sobra para a régua do barrilete
+            var livreD = function (t) { var q = { x: base.x + tg.x * t, z: base.z + tg.z * t }; return !volsD.some(function (v) { var dx = q.x - v.cx, dz = q.z - v.cz; return Math.abs(dx * v.ux + dz * v.uz) < v.hl + rD && Math.abs(-dx * v.uz + dz * v.ux) < v.hw + rD; }); };
+            if (!livreD(tE0)) {
+              var tsD = []; aparelhos.forEach(function (a) { a.conectores.forEach(function (c) { if (c.sistema === "agua_fria") tsD.push((c.x - base.x) * tg.x + (c.z - base.z) * tg.z); }); });
+              var achD = null, serveD = function (t) {
+                var ax = { x: base.x + tg.x * t, z: base.z + tg.z * t }, w = K._int.paredeDe(estado, { x: ax.x - nW.x * geo(par, "embutir"), z: ax.z - nW.z * geo(par, "embutir") }, null); if (!w || !livreD(t) || noVao(ax) || juntoDeViz(t)) return false;
+                if (tsD.some(function (p) { return Math.abs(p - t) < 0.31 - EPS; })) return false;   // hid:ok 31 cm: acima do limite de 30 cm do toco entre conexões
+                var wu = { x: w.p2.x - w.p1.x, z: w.p2.z - w.p1.z }, Lw = Math.sqrt(wu.x * wu.x + wu.z * wu.z), tw = ((ax.x - w.p1.x) * wu.x + (ax.z - w.p1.z) * wu.z) / Lw, mg = geo(par, "afastParede") + w.esp / 2;
+                return Math.abs(wu.x * tg.x + wu.z * tg.z) / Lw > 0.99 && tw >= mg && tw <= Lw - mg;   // hid:ok a parede da fileira (cosseno ~ 1)
+              };
+              for (var kD = 1; kD <= 80 && achD == null; kD++) [1, -1].forEach(function (sD) { var t = r4(tE0 + sD * kD * 0.05); if (achD == null && serveD(t)) achD = t; });   // hid:ok até 4 m ao longo da parede do cômodo, passo de 5 cm
+              if (achD != null) { decide("amb.agua.desvio", "A descida de água do cômodo andou " + fcmAmb(Math.abs(achD - tE0)) + " cm na parede para não encostar no tubo que já estava ali."); tE0 = achD; if (tAlt != null && !livreD(tAlt)) tAlt = null; }
+            }
+          }
           /* ⚠ 26/12/2026 (TOCO_ENTRE_CONEXOES de 5 cm no auditor, BAN-COZINHA-AQ e CASA-AQ): com aquecedor o ramal corre um passo mais fundo na parede (xAF), mas a espera
              ao lado da prumada da válvula ficava no plano dela: a descida chegava 5 cm à frente do ramal e fazia joelho, 5 cm, joelho. A espera nasce no plano do ramal */
           var fdE = colKit ? xAF : 0;
@@ -1747,7 +1784,7 @@
     var esperasViradas = {};
     /* soEsgoto = a estratégia: só o esgoto, numa estratégia só. É a conta curta que ordena os lugares da caixa sifonada (a água quase não muda com ela) */
     function rotearCom(cxP, dest, soEsgoto) {
-      var opsModelo = soInst(opsLimpo).map(function (o) { return o.op === "trecho" && esperasViradas[o.id] || o; }).concat(novas.filter(function (o) { return o.op === "peca" && o.ambParte !== "caixa_sifonada"; })).concat(cxP && cxP._op ? [cxP._op] : []);
+      var opsModelo = soInst(opsLimpo).filter(function (o) { return !(o.kitVirado && voltou[String(o.id)]); }).map(function (o) { return o.op === "trecho" && esperasViradas[o.id] || o; }).concat(novas.filter(function (o) { return o.op === "peca" && o.ambParte !== "caixa_sifonada"; })).concat(cxP && cxP._op ? [cxP._op] : []);
       var pecasRota = pecas.map(function (k) { return { id: k.id, peca: k.peca, sistema: "esgoto", dn: k.dn, x: k.x, y: k.y, z: k.z, grupo: "1" }; });
       if (cxP && !pecas.some(function (k) { return k.id === cxP.id; })) pecasRota.push({ id: cxP.id, peca: cxP.peca, sistema: "esgoto", dn: cxP.dn, x: cxP.x, y: cxP.y, z: cxP.z, grupo: "1" });
       var en = { aparelhos: aparelhos, pecas: pecasRota, caixasGordura: cgsRota, entradaMaxCG: entradaMaxGordura(), obstaculos: obst, destinos: dest, grupos: [{ id: "1", piso: piso }], piso: piso, parametros: parR, opsModelo: opsModelo, reservaAQ: reservaAQ };

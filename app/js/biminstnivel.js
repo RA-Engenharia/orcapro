@@ -524,7 +524,18 @@
     });
     prums.forEach(function (q) { poly(q.pts, q.base); });   /* a prumada por cima da conexão */
     arr(R.pecas).forEach(function (k) {
-      var Pc = PECAS[k.peca] || {}; if (!siglaPeca(k.peca)) return;
+      var Pc = PECAS[k.peca] || {};
+      /* CAIXA 4×2 / 4×4 DE PAREDE (29/12/2026): na planta ela é a caixa aberta para o ambiente (contorno, fundo e lados por dentro), cobrindo a hachura
+         da parede; antes era só o fio fino do unifilar e sumia na hachura. Sem sigla nem rótulo. */
+      if (/^caixa_4x/.test(k.peca) && Pc.forma === "caixa") {
+        var cc = P(k), mx = (Pc.w || 0.1) / 2, mz = (Pc.d || 0.05) / 2, ck = Math.cos(k.rotY || 0), sk = Math.sin(k.rotY || 0);
+        var V = function (x, z) { return [cc[0] + x * ck + z * sk, cc[1], cc[2] - x * sk + z * ck]; };
+        poly([V(-mx, -mz), V(mx, -mz), V(mx, mz), V(-mx, mz)], { id: k.id, papel: "caixa", sistema: k.sistema, simbolo: k.peca, ifc: Pc.ifc || "IFCJUNCTIONBOX" });
+        var g4 = { id: k.id, papel: "grade", sistema: k.sistema, ifc: Pc.ifc || "IFCJUNCTIONBOX" }, ix = mx * 0.76, iz = mz * 0.6;
+        [[-mx, mz, -mx, -mz], [-mx, -mz, mx, -mz], [mx, -mz, mx, mz], [-ix, mz, -ix, -iz], [-ix, -iz, ix, -iz], [ix, -iz, ix, mz]].forEach(function (q) { seg(out, V(q[0], q[1]), V(q[2], q[3]), g4); });
+        return;
+      }
+      if (!siglaPeca(k.peca)) return;
       var c0 = P(k), hx, hz;
       if (Pc.forma === "caixa") { hx = (Pc.w || 0.1) / 2; hz = (Pc.d || 0.1) / 2; } else { hx = hz = Pc.r || 0.05; }
       var co = Math.cos(k.rotY || 0), si = Math.sin(k.rotY || 0);

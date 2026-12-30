@@ -996,6 +996,7 @@
       if (ant && ferr === "tubo" && ant.ferramenta === "tubo") { ["sistema", "material", "dn", "pn", "classe", "iso", "cota", "cotaAuto", "inclinacao", "aplicacao", "angulo", "sentido"].forEach(function (k) { this.cfg[k] = ant[k]; }, this); }
       /* pedido explícito de sistema (armar("tubo", { sistema })) vence o de antes */
       if (par && par.sistema && ferr === "tubo" && this.cfg.sistema !== par.sistema) this.mudarCfg("i:sistema", par.sistema);
+      this._eleDe = null; this._eleGancho2d();
       b.editarArmar("inst", {});
       /* na fita, só o botão da ferramenta armada fica aceso */
       try {
@@ -1056,6 +1057,7 @@
     },
     /* o traço terminou (Esc, destino): a barra e as Propriedades voltam a "Do tubo clicado" */
     aoFimTraco: function () {
+      if (this._eleDe) { this._eleDe = null; this._eleUlt = null; this.eleNaCaixa = false; this._eleDesenhar(null); }
       var self = this, c = this.cfg; if (!c || c.ferramenta !== "tubo") return;
       setTimeout(function () { var x = self._ctx(); if (self.cfg === c && x && x.edit && !x.edit.p1) self.pintarProps(); }, 0);
     },
@@ -1071,6 +1073,7 @@
         ": clique o INÍCIO e os pontos seguintes (cota inicial " + fmt(c.cota, 2) + " m" + (S.gravidade ? (c.sentido === "sobe" ? ", subindo " : ", descendo ") + fmt(c.inclinacao, 2) + "%" : "") + "). Clique num ponto de aparelho, na ponta ou no meio de outro tubo para ligar. Esc encerra.";
       else t = S.nome + " " + (I.MATERIAIS[c.material] && I.MATERIAIS[c.material].secao === "retangular" ? Math.round(c.larg * 100) + "×" + Math.round(c.alt * 100) + " cm" : "DN " + c.dn) +
         ": clique o INÍCIO e os pontos seguintes (altura de trabalho " + fmt(this.alturaTrabalho(false), 2) + " m do nível" + (c.cotaAuto && S.gravidade ? " — automática, logo abaixo do piso" : "") + (S.gravidade ? ", inclinação " + fmt(c.inclinacao, 2) + "%" : "") + "; o traço anda a 90° e 45°" + (c.angulo === "livre" ? " — ÂNGULO LIVRE ligado" : "") + "). Clique num ponto de aparelho, num tubo vertical, na ponta ou no meio de outro tubo para ligar. Esc encerra.";
+      if (this._eleLigado()) t += " Entre duas caixas ou tomadas, o eletroduto vai " + this._nomeCaminho().toLowerCase() + " (Propriedades › Caminho).";
       status(t);
       try { var ctx = this._ctx(); if (ctx) ctx.hint(t); } catch (e) {}
     },
@@ -1259,6 +1262,154 @@
       return { tipo: "aparelho", x: k0.x, y: k0.y, z: k0.z, dn: k0.dn, nome: k0.nome, famInst: k0.famInst, parede: k0.parede || null, corpo: true };
     },
 
+    /* ------------------------------------------------ O ELETRODUTO À MÃO ENTRE DUAS CAIXAS (29/12/2026, js/elemanual.js)
+     * Pedido do dono: "puxar o eletroduto manual para ele vir pela parede. Não consegui, ele veio por cima. Tem que ter a opção".
+     * Clicar numa caixa, tomada, interruptor ou quadro e depois noutra cria o eletroduto pelo CAMINHO escolhido (Por cima / Pela parede),
+     * com a rota tracejada antes do segundo clique. Se o segundo clique é fora de uma caixa, o traço segue como sempre, ponto a ponto. */
+    _caminhoElet: "teto",   /* a última escolha vale até fechar o programa */
+    caminhoElet: function () { return this._caminhoElet === "parede" ? "parede" : "teto"; },
+    _nomeCaminho: function (v) { return (v || this.caminhoElet()) === "parede" ? "Pela parede" : "Por cima (teto)"; },
+    _eleLigado: function () { var c = this.cfg; return !!(global.EleManual && c && c.ferramenta === "eletroduto" && c.sistema === "eletrica" && this._previaHidro()); },
+    /* a caixa sob o clique: a do encaixe; no 3D a mais perto do cursor NA TELA (o raio bate na parede, não na caixa embutida); na planta, em até 15 cm */
+    _eleAchar: function (lista, p, ev) {
+      var EM = global.EleManual, b = B();
+      if (ev && ev._alvo) { var q = EM.pontaDe(lista, ev._alvo, 0.12); if (q) return q; }
+      if (ev && isFinite(ev.clientX) && b && b.telaDe) {
+        var best = null;
+        lista.forEach(function (P) {
+          var a = b.telaDe(P.p[0], P.p[1], P.p[2]); if (!a || a.atras) return;
+          var a2 = b.telaDe(P.p[0], P.p[1] + 0.07, P.p[2]), raio = Math.max(18, a2 ? Math.sqrt((a2.x - a.x) * (a2.x - a.x) + (a2.y - a.y) * (a2.y - a.y)) : 18);
+          var d = Math.sqrt((a.x - ev.clientX) * (a.x - ev.clientX) + (a.y - ev.clientY) * (a.y - ev.clientY));
+          if (d <= raio && (!best || d < best.d)) best = { P: P, d: d };
+        });
+        return best ? best.P : null;
+      }
+      return p ? EM.pontaDe(lista, { x: p.x, z: p.z }, 0.15) : null;
+    },
+    _elePlano: function (ctx, de, para, caminho) {
+      var c = this.cfg;
+      return global.EleManual.plano({ estado: ctx.edit.estado, avaliar: ctx.famAval, de: de, para: para, caminho: caminho || this.caminhoElet(), dn: c.dn, material: c.material, prefixo: "elm-" + Date.now().toString(36) });
+    },
+    _eleDeAqui: function (P) { return { id: P.fam.length ? P.fam[0] : P.id, p: { x: P.p[0], y: P.p[1], z: P.p[2] } }; },
+    /* o clique → true quando é daqui */
+    eleClique: function (ctx, p, ev) {
+      if (!this._eleLigado() || !ctx || !ctx.edit || (ev && (ev._ensaio || ev._forcar || ev._doConector || ev._eleLivre))) return false;
+      var ed = ctx.edit, EM = global.EleManual; if (this._eleDe && !ed.p1) this._eleDe = null;
+      if (!ed.estado || (ed.p1 && !this._eleDe)) return false;
+      var lista = EM.pontas(ed.estado, ctx.famAval), P = this._eleAchar(lista, p, ev);
+      var evG = ev ? { clientX: ev.clientX, clientY: ev.clientY, shiftKey: !!ev.shiftKey, altKey: !!ev.altKey, _planta: ev._planta, _corte: ev._corte } : {};
+      if (!ed.p1) {
+        if (!P) return false;
+        var de = this._eleDeAqui(P); de.clique = { p: p ? { x: p.x, y: p.y, z: p.z } : de.p, ev: evG };
+        ctx.inicio(de.p); this._eleDe = de;
+        ctx.hint("Saindo da caixa. Caminho: " + this._nomeCaminho() + " (a tecla C troca). Clique a outra caixa, tomada ou interruptor; Esc cancela.");
+        this.pintarProps();
+        return true;
+      }
+      var A = EM.pontaDe(lista, { id: this._eleDe.id }, 0.12);
+      if (!A) { this._eleFim(ctx); return false; }
+      if (!P) {   /* o segundo ponto é solto: o traço de sempre, saindo da mesma caixa */
+        var saida = this._eleDe.clique || { p: this._eleDe.p, ev: {} }, base = ed.base || 0;
+        this._eleFim(ctx);
+        var alvo = this.agarrar(ed.estado, ctx.famAval, saida.p, this.cfg.sistema, null, base + this.alturaTrabalho(true), null);
+        this.clique(ctx, saida.p, { _forcar: true, _eleLivre: true, _alvo: alvo });
+        if (ctx.edit.p1) { var e2 = {}; Object.keys(ev || {}).forEach(function (k) { e2[k] = ev[k]; }); e2.clientX = ev && ev.clientX; e2.clientY = ev && ev.clientY; e2._eleLivre = true; this.clique(ctx, p, e2); }
+        return true;
+      }
+      if (P.id === A.id) { ctx.hint("É a mesma caixa: clique na outra ponta, ou Esc."); return true; }
+      var caminho = this.caminhoElet(), r = this._elePlano(ctx, A, P, caminho);
+      if (!r.ok) {
+        var msg = "Não dá para ir " + this._nomeCaminho(caminho).toLowerCase() + ": " + r.motivo + ".";
+        if (r.porCima && typeof global.confirm === "function" && global.confirm(msg + "\n\nFazer este eletroduto por cima (pelo teto)?")) { caminho = "teto"; r = this._elePlano(ctx, A, P, caminho); }
+        if (!r.ok) { ctx.hint(msg + " Nada foi criado."); status(msg); return true; }
+      }
+      this._eleDesenhar(null);
+      ctx.op({ op: "lote", id: "elm-lote-" + Date.now().toString(36), origem: "ele-manual", pedido: "Eletroduto à mão entre duas caixas", ops: r.ops });
+      var prox = this._eleDeAqui(P); this._eleDe = null;
+      ctx.inicio(prox.p); this._eleDe = prox; ctx.marcar();
+      var t = "Eletroduto criado " + this._nomeCaminho(caminho).toLowerCase() + ": " + fmt(r.comprimento, 2) + " m" + (r.curvas ? ", " + r.curvas + (r.curvas > 1 ? " curvas" : " curva") : "") + "." + (r.avisos.length ? " ⚠ " + r.avisos.join("; ") + "." : "") + " Clique a próxima caixa para continuar, ou Esc.";
+      ctx.hint(t); status(t); this.pintarProps();
+      return true;
+    },
+    _eleFim: function (ctx) { this._eleDe = null; this._eleUlt = null; this.eleNaCaixa = false; this._eleDesenhar(null); if (ctx && ctx.fim) ctx.fim(); },
+    /* a rota tracejada (3D: o mesmo desenho da sugestão de rota; planta: por cima do desenho) */
+    _eleDesenhar: function (pts) {
+      var segs = [], b = B(), i;
+      for (i = 1; pts && i < pts.length; i++) segs.push({ a: { x: pts[i - 1][0], y: pts[i - 1][1], z: pts[i - 1][2] }, b: { x: pts[i][0], y: pts[i][1], z: pts[i][2] }, sistema: "eletrica" });
+      try { if (b && b.sugestaoInst && (segs.length || this._eleRota)) b.sugestaoInst(segs.length ? segs : null); } catch (e) {}
+      this._eleRota = segs.length ? pts : null;
+      if (!pts && typeof document !== "undefined") Array.prototype.forEach.call(document.querySelectorAll("g.ele-man"), function (g) { g.parentNode.removeChild(g); });
+    },
+    _elePrevia: function (ctx, p, ev) {
+      var EM = global.EleManual, lista = EM.pontas(ctx.edit.estado, ctx.famAval), A = EM.pontaDe(lista, { id: this._eleDe.id }, 0.12), P = this._eleAchar(lista, p, ev);
+      if (!A || !P || P.id === A.id) { this._eleDesenhar(null); return false; }
+      var r = this._elePlano(ctx, A, P);
+      if (!r.ok) { this._eleDesenhar(null); status(this._nomeCaminho() + " não dá: " + r.motivo + ". Clique para ver a opção por cima, ou tecla C."); return true; }
+      this._eleDesenhar(r.pontos);
+      status(this._nomeCaminho() + " · " + fmt(r.comprimento, 2) + " m" + (r.curvas ? " · " + r.curvas + (r.curvas > 1 ? " curvas" : " curva") : "") + ". Clique para criar (C troca o caminho).");
+      return true;
+    },
+    /* o movimento no 3D (gancho no js/bim.js): sobre a outra caixa, a rota no lugar do tubo reto → true */
+    eleMover: function (e) {
+      this.eleNaCaixa = false;
+      var ctx = this._eleDe ? this._ctx() : null;
+      if (!ctx || !ctx.edit || !ctx.edit.p1 || !this._eleLigado()) { if (this._eleDe && ctx && ctx.edit && !ctx.edit.p1) { this._eleDe = null; this._eleDesenhar(null); } return false; }
+      this._eleUlt = { e: { clientX: e.clientX, clientY: e.clientY } };
+      this.eleNaCaixa = this._elePrevia(ctx, null, this._eleUlt.e);
+      return this.eleNaCaixa;
+    },
+    eleMover2d: function (id, p) {
+      var ctx = this._eleDe ? this._ctx() : null, D = global.Bim2D, K = global.BimInstCon, c = D && D._cache ? D._cache[id] : null;
+      if (typeof document !== "undefined") Array.prototype.forEach.call(document.querySelectorAll("g.ele-man"), function (g) { g.parentNode.removeChild(g); });
+      if (!ctx || !ctx.edit || !ctx.edit.p1 || !this._eleLigado() || !c || !c.svg || !p || !K) return;
+      var def = D.def ? D.def(id) : null; if (!def) return;
+      var w = def.tipo === "planta" ? { x: p[0], z: p[1] } : K.doDesenho(def, { x: p[0], y: p[1] }); if (!w) return;
+      this._eleUlt = { id: id, p: p };
+      if (!this._elePrevia(ctx, w, null) || !this._eleRota) return;
+      var NS = "http://www.w3.org/2000/svg", g = document.createElementNS(NS, "g"), d = "";
+      g.setAttribute("class", "ele-man"); g.setAttribute("pointer-events", "none");
+      this._eleRota.forEach(function (q, i) { var s = K.noDesenho(def, { x: q[0], y: q[1], z: q[2] }); if (s) d += (i ? "L" : "M") + r4(s.x) + " " + r4(s.y); });
+      var el = document.createElementNS(NS, "path"); el.setAttribute("d", d); el.setAttribute("fill", "none"); el.setAttribute("stroke", "#b91c1c"); el.setAttribute("stroke-width", "2"); el.setAttribute("stroke-dasharray", "7 4"); el.setAttribute("vector-effect", "non-scaling-stroke");
+      g.appendChild(el); c.svg.appendChild(g);
+    },
+    _eleRefazerPrevia: function () {
+      var u = this._eleUlt; if (!u || !this._eleDe) return;
+      if (u.e) this.eleMover(u.e); else this.eleMover2d(u.id, u.p);
+    },
+    /* a tecla C troca o caminho durante o traço que saiu de uma caixa (fora dele a letra fica para os atalhos) */
+    _teclaCaminho: function (ev) {
+      var U = BimInstUI; if (!ev || (ev.key !== "c" && ev.key !== "C") || ev.ctrlKey || ev.metaKey || ev.altKey || !U._eleDe || !U._eleLigado()) return;
+      var t = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return;
+      var ctx = U._ctx(); if (!ctx || !ctx.edit || !ctx.edit.p1) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      U.mudarCfg("i:caminho", U.caminhoElet() === "parede" ? "teto" : "parede"); U.pintarProps();
+    },
+    _eleGancho2d: function () {
+      var PM = global.BimPlantaModelar, U = this; if (!PM || !PM.mover2d || PM._eleManEmb) return;
+      var m2 = PM.mover2d; PM._eleManEmb = true;
+      PM.mover2d = function (id, ev, p) { var r = m2.apply(this, arguments); try { if (U._eleDe) U.eleMover2d(id, p); } catch (e) {} return r; };
+    },
+    /* TROCAR O CAMINHO de um eletroduto pronto (Propriedades e botão direito): um lote só */
+    infoCaminho: function (uid) {
+      var b = B(), EM = global.EleManual; if (!EM || !b || !b.editarEstado) return null;
+      var id = String(uid).replace(/^edit:/, ""), est = b.editarEstado(); if (!est) return null;
+      var t = ((est.estado.instalacoes || {}).trechos || []).filter(function (x) { return String(x.id) === id && x.sistema === "eletrica"; })[0]; if (!t) return null;
+      return EM.caminhoDe(est.estado, function (f, tp, i) { return b.familiaAvaliar(f, tp, i); }, id);
+    },
+    trocarCaminho: function (uid, caminho) {
+      var b = B(), EM = global.EleManual; if (!EM || !b || !b.editarEstado || !b.editarLote) return false;
+      var id = String(uid).replace(/^edit:/, ""), est = b.editarEstado(); if (!est) return false;
+      this._caminhoElet = caminho === "parede" ? "parede" : "teto";
+      var info = this.infoCaminho(id); if (info && info.ok && info.onde === this.caminhoElet()) { toast("Este eletroduto já vai " + this._nomeCaminho().toLowerCase() + ".", "info"); return false; }
+      var r = EM.refazer({ estado: est.estado, avaliar: function (f, tp, i) { return b.familiaAvaliar(f, tp, i); }, trecho: id, caminho: this.caminhoElet(), prefixo: "elm-" + Date.now().toString(36) });
+      if (!r.ok) { var m = "O eletroduto continua como estava: " + r.motivo + "."; toast(m, "aviso"); status(m); return false; }
+      if (!b.editarLote({ op: "lote", id: "elm-troca-" + Date.now().toString(36), origem: "ele-manual", pedido: "Mudar o caminho do eletroduto", ops: r.ops })) { toast("Não consegui gravar o novo caminho.", "erro"); return false; }
+      try { b.selecionar(["edit:" + r.trechos[0]], "trocar"); } catch (e) {}
+      var t = "Caminho trocado para " + this._nomeCaminho().toLowerCase() + ": " + fmt(r.comprimento, 2) + " m. Ctrl+Z volta." + (r.avisos.length ? " ⚠ " + r.avisos.join("; ") + "." : "");
+      toast(t, r.avisos.length ? "aviso" : "ok"); status(t);
+      return true;
+    },
+
     /* ------------------------------------------------ CLIQUE no 3D */
     clique: function (ctx, p, ev) {
       if (this.cfg && this.cfg.ferramenta === "conexao-manual") { this.cliqueConexaoManual(ctx, p); return; }   /* frente 3 */
@@ -1266,6 +1417,7 @@
       if (!this._previaHidro()) return this._cliqueMaster(ctx, p);   /* P8: sem a prévia hidro, o traço do master */
       var c = this.cfg, I = BI(); if (!c || !ctx || !I) return;
       if (!(ev && ev._ensaio) && !this._ensaio) this.sugestaoLimpar();   /* o ÍMÃ: o clique muda o traço — a sugestão velha sai (a próxima vem no movimento) */
+      if (this.eleClique(ctx, p, ev)) return;   /* entre duas caixas elétricas: o caminho escolhido (por cima / pela parede) */
       if (!p) { ctx.hint("Não achei o ponto — clique no plano de trabalho ou no modelo."); return; }
       var ed = ctx.edit, est = ed.estado || { instalacoes: { trechos: [], pecas: [] }, familias: [] }, base = ed.base || 0;
       /* TRAVA DE DIREÇÃO NO 3D (29/11/2026, js/hidtrava.js): o js/bim.js já projetou o cursor na direção travada (X, Z, vertical ou plano horizontal)
@@ -3120,6 +3272,8 @@
         var apls = I.APLICACOES[S.grupo] || {};
         trac.push({ id: "i:aplicacao", rotulo: "Aplicação", tipo: "lista", valor: c.aplicacao, opcoes: [{ id: "", rotulo: "Automática (vertical/horizontal)" }].concat(Object.keys(apls).map(function (k) { return { id: k, rotulo: apls[k] }; })) });
         trac.push(ro("i:norma", "Norma do produto", M.norma));
+        if (c.ferramenta === "eletroduto" && c.sistema === "eletrica" && global.EleManual && this._previaHidro()) trac.unshift({ id: "i:caminho", rotulo: "Caminho (entre caixas)", tipo: "lista", valor: this.caminhoElet(), opcoes: [{ id: "teto", rotulo: this._nomeCaminho("teto") }, { id: "parede", rotulo: this._nomeCaminho("parede") }],
+          dica: "Entre duas caixas: por cima sobe na parede até o teto; pela parede corta a parede de vedação de uma à outra. Durante o traço a tecla C troca." });
         secoes.push({ nome: "Traçado", params: trac });
         var cota = [{ id: "i:cota", rotulo: "Altura de trabalho (do nível)" + (c.cotaAuto && S.gravidade ? " — automática" : ""), unidade: "m", tipo: "numero", passo: "0.05", valor: c.ferramenta === "tubo" ? this.cotaMostrada() : (c.cotaAuto && S.gravidade ? this.alturaTrabalho(false) : c.cota) },
           { id: "i:angulo", rotulo: "Ângulo do traço", tipo: "lista", valor: c.angulo || "orto45", opcoes: [{ id: "orto45", rotulo: "90° e 45° (padrão)" }, { id: "orto", rotulo: "Só 90°" }, { id: "livre", rotulo: "Livre (qualquer direção)" }] }];
@@ -3176,6 +3330,7 @@
     mudarCfg: function (id, valor) {
       var c = this.cfg, I = BI(); if (!c) return;
       var k = String(id).replace(/^i:/, "");
+      if (k === "caminho") { this._caminhoElet = valor === "parede" ? "parede" : "teto"; status("Caminho do eletroduto entre caixas: " + this._nomeCaminho().toLowerCase() + "."); this._eleRefazerPrevia(); try { if (global.BimBarraOpcoes && BimBarraOpcoes.pintarInst) BimBarraOpcoes.pintarInst(); } catch (eB) {} return; }
       /* ⚠ (revisão Codex, volta 2) o projetista escolheu sistema, material ou DN: o DN herdado do tubo de queda deixa de ser "devolvível" — antes
          a igualdade numérica bastava e o esgoto seguinte, com o DN 100 escolhido à mão, saía DN 50 */
       if (k === "sistema" || k === "material" || k === "dn") this._dnTomada = null;
@@ -3458,8 +3613,25 @@
            (o EleAuto a põe no fundo da laje) e a família tem a origem na boca com o corpo SUBINDO (js/elefamiliasgeo.js, ORIGENS). Antes ela era
            desenhada em y − 0,05 (a convenção do bloco antigo, com o topo em y): a caixa ficava pendurada 5 cm abaixo da laje e o eletroduto
            da laje (a 1,5 cm da face) passava por cima da tampa, até o centro. */
-        return av && av.solidos && av.solidos.length ? FM(av, { x: k.x + Math.sin(r) * d, y: k.y, z: k.z + Math.cos(r) * d, rotY: r, inst: {} }, null) : null;
+        if (!(av && av.solidos && av.solidos.length)) return null;
+        var ms = FM(av, { x: k.x + Math.sin(r) * d, y: k.y, z: k.z + Math.cos(r) * d, rotY: r, inst: {} }, null);
+        return ms;
       } catch (e) { return null; }
+    },
+    /* A CAIXA SEM ESPELHO À VISTA (29/12/2026, pedido do dono: posta sozinha, ela sumia dentro da parede, que é um sólido sem o rasgo): a BOCA é desenhada na face —
+       o fundo na sombra, a borda e as duas orelhas do parafuso, como se vê na obra. Só desenho (não vai ao IFC nem a medida); o espelho da tomada passa por cima. */
+    _bocaCaixa: function (k, c, fx, fz, rot, THREE) {
+      if (!c || !(c.x1 > c.x0) || !(c.y1 > c.y0)) return [];
+      var metal = k.material === "metalica", borda = this._mat(THREE, metal ? "#aeb4ba" : "#e0a800"), fundo = this._mat(THREE, metal ? "#5d646b" : "#8a6a0c");
+      var co = Math.cos(rot), si = Math.sin(rot), t = 0.006, L = c.x1 - c.x0, H = c.y1 - c.y0, um = (c.x0 + c.x1) / 2, vm = (c.y0 + c.y1) / 2;
+      function faz(u, v, w, a, b, e, mat) {
+        var m = new THREE.Mesh(new THREE.BoxGeometry(a, b, e), mat); m.position.set(fx + u * co + w * si, k.y + v, fz - u * si + w * co); m.rotation.y = rot;
+        m.userData.semIfc = true; m.userData.bocaCaixa = true; return m;
+      }
+      return [faz(um, vm, 0.0006, L - t, H - t, 0.0004, fundo),
+        faz(um, c.y1 - t / 2, 0.0015, L, t, 0.003, borda), faz(um, c.y0 + t / 2, 0.0015, L, t, 0.003, borda),
+        faz(c.x0 + t / 2, vm, 0.0015, t, H - 2 * t, 0.003, borda), faz(c.x1 - t / 2, vm, 0.0015, t, H - 2 * t, 0.003, borda),
+        faz(um, c.y1 - t - 0.004, 0.0012, 0.014, 0.008, 0.0016, borda), faz(um, c.y0 + t + 0.004, 0.0012, 0.014, 0.008, 0.0016, borda)];
     },
     _mat: function (THREE, cor) {
       if (this._mats[cor]) return this._mats[cor];
@@ -3936,6 +4108,16 @@
         /* QUALIDADE VISUAL 2: a ponta que segue fora do modelo (prumada para outro pavimento, saída para a rede) não é desconexão */
         var ondeP = function (q, o2) { return t.vertical ? (q.y > o2.y ? "de cima" : "de baixo") : (q === t.p1 ? "inicial" : "final"); };
         ps.push({ id: "it:continua", rotulo: "Continua fora do modelo", tipo: "lista", valor: t.continua || "", opcoes: [{ id: "", rotulo: "Não (ponta livre = desconexão)" }, { id: "p1", rotulo: "Na ponta " + ondeP(t.p1, t.p2) }, { id: "p2", rotulo: "Na ponta " + ondeP(t.p2, t.p1) }, { id: "ambos", rotulo: "Nas duas pontas" }] });
+        var cam = t.sistema === "eletrica" ? this.infoCaminho(id) : null;
+        var psCam = null;
+        if (cam && cam.ok) ps.unshift({ id: "it:caminho", rotulo: "Caminho", tipo: "lista", valor: cam.onde === "parede" ? "parede" : "teto", opcoes: [{ id: "teto", rotulo: this._nomeCaminho("teto") }, { id: "parede", rotulo: this._nomeCaminho("parede") }],
+          dica: "Refaz o eletroduto entre as duas caixas (" + cam.trechos.length + (cam.trechos.length > 1 ? " trechos" : " trecho") + "), mantendo o diâmetro e os circuitos. Ctrl+Z volta." });
+        /* o ELETRODUTO abre com o que se muda nele: caminho, material e diâmetro sobem para o começo das Propriedades (29/12/2026; antes ficavam lá embaixo, depois das seções do registro) */
+        if (t.sistema === "eletrica") {
+          psCam = ps.filter(function (p) { return p.id === "it:caminho" || p.id === "it:material" || p.id === "it:dn"; });
+          ps = ps.filter(function (p) { return psCam.indexOf(p) < 0; });
+          sec.push({ nome: "Eletroduto", topo: true, params: psCam });
+        }
         sec.push({ nome: "Identidade", params: ps });
         sec.push({ nome: "Geometria", params: [ro("it:L", "Comprimento (eixo)", fmt(t.comprimento, 3) + " m"), ro("it:Lh", "Em planta", fmt(t.comprimentoH, 3) + " m"),
           ro("it:dy", "Desnível", fmt(t.desnivel, 3) + " m"), ro("it:i", "Inclinação", t.inclinacao == null ? "vertical" : fmt(t.inclinacao, 2) + "%"),
@@ -4036,6 +4218,7 @@
           else if (pid === "it:aplicacao") o.aplicacao = String(valor);
           else if (pid === "it:continua") o.continua = String(valor);
           else if (pid === "it:cabo") o.cabo = String(valor) === "1kv" ? I.CABO_1KV : "";
+          else if (pid === "it:caminho") { self.trocarCaminho(uid, String(valor)); return self.props(uid); }
           else if (pid === "ik:dn") o.dn = String(valor);
           else if (pid === "ik:material") o.material = String(valor);
           else if (pid === "ik:tipoCaixa") o.tipoCaixa = String(valor);
@@ -4208,6 +4391,8 @@
        na planta e no corte): com a peça sob o cursor sendo a luva da ponta ou o tubo que sai dela, entram as 3 juntas */
     itensMenu: function (o) {
       var I = BI(), self = this, uid = o && o.uid ? String(o.uid).replace(/^edit:/, "") : ""; if (!I || !uid) return [];
+      var cam = this.infoCaminho(uid);
+      if (cam && cam.ok) return ["teto", "parede"].map(function (k) { return { id: "ele-caminho-" + k, rotulo: ((cam.onde === "parede" ? "parede" : "teto") === k ? "✓ " : "") + "Caminho: " + self._nomeCaminho(k), fn: function () { self.trocarCaminho(uid, k); } }; });
       var j = this.juntaDoUid(uid); if (!j) return [];
       return Object.keys(I.JUNTAS).map(function (k) { return { id: "inst-junta-" + k, rotulo: (k === j.junta ? "✓ " : "") + "Junta: " + I.JUNTAS[k], fn: function () { self.mudarJunta(j, k, null); } }; });
     },
@@ -4297,6 +4482,7 @@
   BimInstUI.registrarFita();
   try { if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", BimInstUI._teclaLigacao, true); } catch (eK) {}
   try { if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", BimInstUI._teclaEspaco, true); } catch (eE) {}   /* ESPAÇO: gira a redução excêntrica */   /* LIGAR A → B: Tab/Enter/Esc da prévia */
+  if (typeof window !== "undefined" && window.addEventListener && typeof document !== "undefined") window.addEventListener("keydown", BimInstUI._teclaCaminho, true);
   /* na JANELA e na captura: antes do editor do 3D (escondido atrás do corte), que também ouve número */
   if (typeof window !== "undefined" && window.addEventListener && typeof document !== "undefined") window.addEventListener("keydown", BimInstUI._teclaCorte, true);
   global.BimInstUI = BimInstUI;

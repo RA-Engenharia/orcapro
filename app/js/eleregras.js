@@ -130,6 +130,11 @@
     rasgoMax: { valor: 6, nivel: "C", rotulo: "Rasgo na horizontal: comprimento máximo entre duas caixas (m)", fonte: "critério RA — sem norma lida com o limite; conferir" },
     rasgoFolgaVao: { valor: 0.10, nivel: "C", rotulo: "Rasgo na horizontal: folga do vão de porta ou janela e do peitoril (m)", fonte: "critério RA (fora da verga e da contraverga)" },
     rasgoFaces: { valor: 0.30, nivel: "C", rotulo: "Rasgo na horizontal: altura entre os cortes das duas faces da mesma parede, no mínimo (m)", fonte: "critério RA (os dois na mesma altura passam de um terço da espessura)" },
+    /* ⚠ O CORTE EM DIAGONAL (29/12/2026, pedido #262: "para evitar outra caixinha de passagem, você pode fazer o corte na parede em diagonal"). Só em parede que js/eleparede.js cortavel
+       aceita; na de bloco estrutural o corte inclinado continua proibido. Valem também rasgoFracao, rasgoMax e rasgoFolgaVao, acima. Nenhuma norma lida traz esses três números */
+    diagonalGraus: { valor: 45, nivel: "C", rotulo: "Corte em diagonal na parede: inclinação máxima com a horizontal (graus)", fonte: "critério RA — sem norma lida com o limite; conferir (a volta da descida até a caixa vira duas curvas de 45°, uma longe da outra)" },
+    diagonalBoca: { valor: 0.17, nivel: "C", rotulo: "Corte em diagonal: trecho reto antes da boca da caixa (m)", fonte: "critério RA de montagem: o corrugado entra de frente na boca do lado, e a curva fica fora da caixa" },
+    diagonalRaio: { valor: 12, nivel: "C", rotulo: "Corte em diagonal: raio da curva (vezes o DN)", fonte: "critério RA: o dobro do raio mínimo (raioCurva), para o fio passar sem caixa no caminho; onde não cabe, fica o que couber" },
     circuitosParede: { valor: 2, nivel: "C", rotulo: "Eletroduto de tomada a tomada: circuitos no máximo", fonte: "critério RA (a caixa 4 × 2 com o dispositivo tem pouco lugar para fio de passagem)" },
     entradasCaixa42: { valor: 3, nivel: "C", rotulo: "Caixa 4 × 2 de tomada: eletrodutos no máximo", fonte: "critério RA (um de cada lado e um de cima)" }
   };

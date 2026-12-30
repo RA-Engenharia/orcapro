@@ -620,14 +620,18 @@
     },
     ehNivel: function (famId) { var H = HN(); return !!(H && H.FAMILIAS_NIVEL && H.FAMILIAS_NIVEL[famId]); },
     /* a pose da família armada no ponto p (o mesmo cálculo para a prévia e para o clique, no 3D e na planta) */
-    poseFamiliaEm: function (p) {
-      var ed = T.ctx.edit, fs = ed.famSel; if (!fs || !p) return null;
+    poseFamiliaEm: function (p, e) {
+      var ed = T.ctx.edit, fs = ed.famSel; if (!fs) return null;
+      var im = T.ima("familia", p, e); if (im) return im;
+      if (!p) return null;
       var av = T.ctx.famAval(fs.famId, fs.tipoId, fs.inst || {}); if (!av) return null;
       p = T.naGrade(p);   /* item 8: o ponto de inserção no passo da grade */
       return poseFamilia(T.estado(), av.caixaObstaculo || av.caixa, p, { base: T.base(), rot: num(ed.famRot, 0), louca: T.categoria(fs.famId) === "loucas", nivel: T.ehNivel(fs.famId), pisoNivel: true, altura: T.alturaPadrao(fs.famId, av) });
     },
-    posePecaEm: function (p) {
-      var U = global.BimInstUI, cf = U && U.cfg, I = BI(); if (!cf || !p || !I) return null;
+    posePecaEm: function (p, e) {
+      var U = global.BimInstUI, cf = U && U.cfg, I = BI(); if (!cf || !I) return null;
+      var im = T.ima("peca", p, e); if (im) return im;
+      if (!p) return null;
       p = T.naGrade(p);   /* item 8: o ponto de inserção no passo da grade */
       var P = I.PECAS[cf.peca], H = HN(), y = T.base();
       if (P && P.sistemas[0] === "eletrica") y = cf.peca === "caixa_octogonal" ? T.base() + num(cf.cota, 2.75) : T.base() + num(cf.alturaPiso, 0.30);
@@ -635,6 +639,53 @@
       if (H && H.PECAS_NIVEL && H.PECAS_NIVEL[cf.peca] && H.em) { try { var nv = H.em(T.estado(), p, T.base(), H.parametros || {}); if (nv && isFinite(nv.y)) { pose.y = r4(nv.y); pose.encaixe = "piso"; } } catch (e) {} }
       pose.cota = cotaParede(T.estado(), pose, null);
       return pose;
+    },
+    /* O ÍMÃ DA PAREDE (29/12/2026, js/elemanual.js): a caixa, a tomada, o interruptor, a arandela e o quadro entram na face, virados para o cômodo.
+       ⚠ Roteiro do defeito: apontando para a parede no 3D o ponto saía do plano do PISO (a peça parava longe do cursor) e o giro ficava em 0°.
+       e = o evento do 3D ({ clientX, clientY, shiftKey }) ou { toque2d } (a face vista num corte); sem e, o ponto em planta. */
+    trocar: {}, trocarEm: null,
+    itemArmado: function (md) {
+      var c = T.ctx, ed = c && c.edit, U = global.BimInstUI, cf = U && U.cfg;
+      if (md === "familia") {
+        var fs = ed && ed.famSel; if (!fs) return null; var av = c.famAval(fs.famId, fs.tipoId, fs.inst || {}); if (!av) return null;
+        return { item: { tipo: "familia", famId: fs.famId, tipoId: fs.tipoId, inst: fs.inst || {} }, av: av, inst: fs.inst || {}, altura: num((fs.inst || {}).Altura_montagem, num(av.valores && av.valores.Altura_montagem, 0.30)) };
+      }
+      if (md !== "peca" || !cf) return null;
+      return { item: { tipo: "peca", peca: cf.peca }, av: null, altura: num(cf.alturaPiso, 0.30) };
+    },
+    ima: function (md, p, e) {
+      var EM = global.EleManual; if (!EM) return null;
+      var it = T.itemArmado(md); if (!it || !EM.classeDe(it.item, it.av)) return null;
+      var tresD = !!(e && isFinite(e.clientX) && !e.toque2d), toque = e && e.toque2d ? e.toque2d : (tresD && T.ctx.paredeSob ? T.ctx.paredeSob(e.clientX, e.clientY) : null);
+      var b = B(), q = p ? T.naGrade(p) : null;
+      /* apontando para o piso perto da parede, vale o ponto do PISO que se vê: o do plano de trabalho (na altura da caixa) caía 25 cm adiante
+         do cursor e o ímã soltava a peça no meio da sala (medido na e2e: 0,40 m no piso virava 0,65 m) */
+      if (tresD && !(toque && toque.parede != null) && T._planoY) { var pp = T._planoY(e, T.base()); if (pp) q = T.naGrade(pp); }
+      var r = EM.pose({ estado: T.estado(), avaliar: T.ctx.famAval, item: it.item, av: it.av, p: q ? { x: q.x, z: q.z } : null, toque: toque,
+        camera: tresD && T.ctx.olho ? T.ctx.olho() : null, altura: it.altura, base: T.base(),
+        alturaCursor: tresD && e.shiftKey && toque && toque.parede != null ? toque.y - T.base() : null,
+        tela: tresD && b && b.telaDe ? function (x, y, z) { var t = b.telaDe(x, y, z); return t && !t.atras ? t : null; } : null,
+        cursor: tresD ? { x: e.clientX, y: e.clientY } : null, trocar: T.trocar });
+      if (!r) return null;
+      if (T.trocarEm && r.parede !== T.trocarEm) { T.trocar = {}; T.trocarEm = null; }   /* a troca de face vale só enquanto o cursor está naquela parede */
+      var pose = { x: r.x, y: r.y, z: r.z, rotY: r.rotY, encaixe: "parede", parede: r.parede, ima: r, cota: r.cota, yCota: r4(T.base() + r.altura) };
+      if (md === "familia" && Math.abs(r.altura - it.altura) > 1e-6) { var inst = {}; Object.keys(it.inst).forEach(function (k) { inst[k] = it.inst[k]; }); inst.Altura_montagem = r.altura; pose.inst = inst; }
+      return pose;
+    },
+    /* a prévia está pregada na parede agora? (o editor de precisão sai da frente: js/bimprecisaoui.js) */
+    engatado: function () { return !!(T.ctx && T._pose && T._pose.ima && T.modo() && (T._vista === "2d" || (T.grupo && T.grupo.visible))); },
+    /* NUM CORTE OU ELEVAÇÃO: a primeira face de parede atrás do ponto do desenho (a que se vê) → o "toque" do ímã */
+    faceNoCorte: function (def, w) {
+      var K = global.BimInstCon, EM = global.EleManual; if (!K || !K.profundidade || !EM || !w) return null;
+      var d0 = K.profundidade(def, w), d1 = K.profundidade(def, K.noPlano(def, K.noDesenho(def, w), 1)); if (d0 == null || d1 == null) return null;
+      var um = K.noPlano(def, K.noDesenho(def, w), 1), nx = um.x - w.x, nz = um.z - w.z, fundo = num((def.corte || def).prof, 0) || 1e9, best = null;
+      EM.paredes(T.estado()).forEach(function (W) {
+        var vn = nx * W.n[0] + nz * W.n[1]; if (Math.abs(vn) < 0.5 || w.y < W.y0 || w.y > W.y1) return;
+        var lado = vn > 0 ? -1 : 1, t0 = (w.x - W.c[0]) * W.n[0] + (w.z - W.c[1]) * W.n[1], k = (lado * W.e - t0) / vn; if (k < -W.e * 2 || k > fundo) return;
+        var x = w.x + nx * k, z = w.z + nz * k; if (Math.abs((x - W.c[0]) * W.u[0] + (z - W.c[1]) * W.u[1]) > W.h) return;
+        if (!best || k < best.k) best = { k: k, parede: W.id, x: x, y: w.y, z: z };
+      });
+      return best;
     },
     cfgTubo: function (cursor) { var U = global.BimInstUI, cf = (U && U.cfg) || {}, ed = T.ctx && T.ctx.edit; return { famId: cf.famId, tipoId: cf.tipoId, giro: T.giro, dnNovo: cf.dnNovo, dnRamal: cf.dnRamal, cursor: cursor || null, piso: ed && isFinite(num(ed.base, NaN)) ? num(ed.base, 0) : null }; },
     filtroTubo: function (famId) { var I = BI(), k = oQue(famId); return function (t) { var S = I.SISTEMAS[t.sistema]; if (!S) return false; return k === "acessorio" ? S.grupo === "agua" : (S.grupo !== "eletrica" && S.grupo !== "bandeja" && S.grupo !== "ar"); }; },
@@ -652,7 +703,7 @@
       T._limparGrupo();
       if (T.cota) { T.ctx.scene.remove(T.cota); T.cota = null; }
       if (T.realce) T.realce.visible = false;
-      T.hover = null; T._fam = null;
+      T.hover = null; T._fam = null; T._pose = null; T._u2d = null;
       T._limpar2d();
     },
     /* as malhas da peça na pose ZERO (cache por chave); o grupo leva a pose */
@@ -681,6 +732,14 @@
       g.userData.colocarFantasma = true; g.name = "inst-colocar-fantasma";
       T.ctx.scene.add(g); T.grupo = g; T._chave = chave;
       return g;
+    },
+    /* a peça do ímã é EMBUTIDA (a frente rente à face): a prévia sai 6 mm para o cômodo, com teste de profundidade. Sem o teste ela aparecia através
+       das paredes (na face de trás também); com ele e sem a folga, a caixa sumia dentro da parede. Com a câmera atrás da face, a cota também sai. */
+    _naFace: function (pose) {
+      if (!T.grupo || !pose.ima) return;
+      var nx = Math.sin(pose.rotY), nz = Math.cos(pose.rotY), o = T.ctx.olho ? T.ctx.olho() : null;
+      T.grupo.position.set(pose.x + nx * 0.006, pose.y, pose.z + nz * 0.006);
+      if (T.cota && o) T.cota.visible = (o.x - pose.x) * nx + (o.z - pose.z) * nz > 0;
     },
     _pintarErro: function (erro) { if (!T.grupo) return; var m = T.matFantasma(!!erro); T.grupo.traverse(function (o) { if (o.isMesh) o.material = m; }); },
     _cota3d: function (cota, y) {
@@ -724,29 +783,31 @@
       /* JUNÇÃO 18/10/2026: o ÚLTIMO movimento antes de parar caía no limitador de 30 ms e a prévia ficava onde o mouse
          passou antes — o clique rápido punha o registro LONGE do cursor (e2e-bim-p12: 2,22 m em vez de 2,50 m). A posição
          é guardada sempre e o movimento descartado é refeito no fim do intervalo. */
-      T._ev = { x: e.clientX, y: e.clientY, shift: !!e.shiftKey };
+      T._ev = { x: e.clientX, y: e.clientY, shift: !!e.shiftKey }; T._vista = "3d";
       var agora = Date.now();
       if (agora - T._t < 30) { if (!T._rastro) T._rastro = setTimeout(function () { T._rastro = null; var u = T._ev; if (u && T.modo()) T.mover({ clientX: u.x, clientY: u.y, shiftKey: u.shift }); }, 32); return false; }   // hid:ok intervalo do limitador (ms)
       T._t = agora;
       if (md === "tubo") return T._moverTubo3d(e);
       var p = T.ctx.planoPonto ? T.ctx.planoPonto(e.clientX, e.clientY) : null;
-      if (!p) { if (T.grupo) T.grupo.visible = false; return false; }
-      T._mostrarPose(md, p);
+      /* (o ímã não depende do plano do piso: numa vista deitada o raio nem toca o chão, mas bate na parede) */
+      if (!T._mostrarPose(md, p, { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey }) && T.grupo) T.grupo.visible = false;
       return false;
     },
-    _mostrarPose: function (md, p) {
+    _mostrarPose: function (md, p, e) {
       var pose, g;
       if (md === "familia") {
-        var fs = T.ctx.edit.famSel; pose = T.poseFamiliaEm(p); if (!pose) return null;
-        g = T._grupoCom("f|" + fs.famId + "|" + fs.tipoId + "|" + JSON.stringify(fs.inst || {}), function () { return T._malhasFamilia(fs); });
+        var fs = T.ctx.edit.famSel; pose = T.poseFamiliaEm(p, e); if (!pose) return null;
+        var fsv = pose.inst ? { famId: fs.famId, tipoId: fs.tipoId, inst: pose.inst } : fs;
+        g = T._grupoCom("f|" + fsv.famId + "|" + fsv.tipoId + "|" + JSON.stringify(fsv.inst || {}), function () { return T._malhasFamilia(fsv); });
       } else {
-        var cf = global.BimInstUI.cfg; pose = T.posePecaEm(p); if (!pose) return null;
+        var cf = global.BimInstUI.cfg; pose = T.posePecaEm(p, e); if (!pose) return null;
         var op0 = { op: "peca", id: "__colocar", peca: cf.peca, sistema: (BI().PECAS[cf.peca].sistemas.indexOf(cf.sistema) >= 0 ? cf.sistema : BI().PECAS[cf.peca].sistemas[0]), x: 0, y: 0, z: 0, rotY: 0 };
         if (cf.pecaDn) op0.dn = cf.pecaDn; if (BI().PECAS[cf.peca].materiais) op0.material = cf.pecaMat;
         g = T._grupoCom("k|" + JSON.stringify(op0), function () { return T._malhasInst([op0], { __colocar: 1 }); });
       }
       g.position.set(pose.x, pose.y, pose.z); g.rotation.set(0, pose.rotY, 0); g.visible = true;
-      T._pose = pose; T._cota3d(pose.cota, pose.y);
+      T._pose = pose; T._cota3d(pose.cota, pose.yCota != null ? pose.yCota : pose.y); T._naFace(pose);
+      if (pose.ima) T._status(pose.ima.texto + ". Clique para colocar; Espaço troca a face; Shift + mouse muda a altura; Esc encerra.");
       if (pose.alturaPadrao) T._status("Entra a " + String(Math.round(pose.alturaPadrao.valor * 100) / 100).replace(".", ",") + " m do piso (altura padrão de instalação: " + pose.alturaPadrao.texto + "). Mude em Propriedades › Elevação.");
       return pose;
     },
@@ -791,7 +852,7 @@
       if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "ic-cam"); g.setAttribute("pointer-events", "none"); g.setAttribute("data-colocar", "1"); }
       if (g.parentNode !== c.svg || c.svg.lastChild !== g) c.svg.appendChild(g);
       while (g.firstChild) g.removeChild(g.firstChild);
-      T._tem2d = true;
+      T._tem2d = true; T._vista = "2d"; T._u2d = { id: id, p: [p[0], p[1]] };
       function el(tag, at) { var e = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); if (tag !== "text") e.setAttribute("vector-effect", "non-scaling-stroke"); g.appendChild(e); return e; }
       function poli(pts, at) { var d = ""; pts.forEach(function (q, i) { var s = proj(q); if (s) d += (i ? "L" : "M") + r4(s.x) + " " + r4(s.y); }); return d ? el("path", Object.assign({ d: d }, at)) : null; }
       var ESTILO = { fill: "rgba(56,189,248,.28)", stroke: "#0284c7", "stroke-width": "1.6" };
@@ -816,10 +877,12 @@
         } else if (r && !r.ok) { var sx = proj(al.q); if (sx) el("circle", { cx: r4(sx.x), cy: r4(sx.y), r: r4(7 / esc), fill: "rgba(239,68,68,.4)", stroke: "#dc2626" }); }
         return;
       }
-      var pose = md === "familia" ? T.poseFamiliaEm({ x: w.x, z: w.z }) : T.posePecaEm({ x: w.x, z: w.z });
+      var face = planta ? null : T.faceNoCorte(def, w), e2 = face ? { toque2d: face } : null;
+      T._vista = "2d"; T._corte = face ? { x: w.x, z: w.z, e: e2 } : null;
+      var pose = md === "familia" ? T.poseFamiliaEm({ x: w.x, z: w.z }, e2) : T.posePecaEm({ x: w.x, z: w.z }, e2);
       if (!pose) return;
       T._pose = pose;
-      if (T.ctx.scene && md) T._mostrarPose(md, { x: w.x, z: w.z });   /* o 3D lado a lado acompanha */
+      if (T.ctx.scene && md) T._mostrarPose(md, { x: w.x, z: w.z }, e2);   /* o 3D lado a lado acompanha */
       var co = Math.cos(pose.rotY), si = Math.sin(pose.rotY);
       function W(lx, ly, lz) { return { x: pose.x + lx * co + lz * si, y: pose.y + ly, z: pose.z - lx * si + lz * co }; }
       if (md === "familia") {
@@ -844,13 +907,28 @@
 
     /* ------------------------------------------------ CLIQUES */
     /* o clique da família (gancho no editColocarFamilia do js/bim.js): a mesma pose da prévia */
-    pose: function (p) { if (!T.ctx || T.modo() !== "familia" || !p) return null; return T.poseFamiliaEm({ x: p.x, z: p.z }); },
+    pose: function (p, e) { if (!T.ctx || T.modo() !== "familia") return null; return T.poseNoClique("familia", p, e); },
+    /* o clique refaz a conta com a MESMA entrada da prévia: no 3D o cursor (o ponto com snap do editor pode ser outro), no corte a face vista */
+    poseNoClique: function (md, p, e) {
+      var f = md === "familia" ? T.poseFamiliaEm : T.posePecaEm, q = p ? { x: p.x, z: p.z } : null;
+      if (e && !e._planta && isFinite(e.clientX)) { var it = T.itemArmado(md); if (it && global.EleManual && global.EleManual.classeDe(it.item, it.av)) { var pl = T.ctx.planoPonto ? T.ctx.planoPonto(e.clientX, e.clientY) : null; var r = f(pl ? { x: pl.x, z: pl.z } : null, { clientX: e.clientX, clientY: e.clientY, shiftKey: !!e.shiftKey }); if (r) return r; } }
+      if (!q) return null;
+      var k = T._corte; return f(q, k && e && e._planta && Math.abs(k.x - q.x) < 0.05 && Math.abs(k.z - q.z) < 0.05 ? k.e : null);
+    },
     /* acessório/conexão: o alvo é o da PRÉVIA (o que a pessoa via); sem prévia recente, o tubo mais perto do clique em planta */
+    _noDesenho: function (vid, p) {
+      var D = global.Bim2D, K = global.BimInstCon, def = D && D.def ? D.def(vid) : null; if (!p || !def) return null;
+      if (def.tipo === "planta") return [p.x, p.z];
+      var q = K && K.noDesenho && isFinite(p.y) ? K.noDesenho(def, p) : null; return q ? [q.x, q.y] : null;
+    },
     cliqueTubo: function (ctx, p) {
       var U = global.BimInstUI, cf = U && U.cfg, ed = ctx.edit, est = ed.estado, ops = ed.ops || [];
       /* JUNÇÃO 18/10/2026: no 3D a prévia é refeita na posição ATUAL do cursor antes de valer (o clique nunca usa uma
          prévia atrasada do limitador de movimento) */
       if (T.hover && T.hover.vista === "3d" && T._ev && T.modo() === "tubo") { try { T._moverTubo3d({ clientX: T._ev.x, clientY: T._ev.y }); } catch (eR) {} }
+      /* CORTE/ELEVAÇÃO (30/12/2026): o alvo do mouse vence em 4 s e o ponto do clique fica no plano do corte, longe do tubo que está atrás — quem
+         parava o mouse e clicava ouvia "passe o mouse em cima" com o tubo realçado. A busca é refeita na vista, no ponto do clique. */
+      if (T._vista === "2d" && T._u2d && !(T.hover && Date.now() - T.hover.t < 4000)) { try { T.mover2d(T._u2d.id, null, T._noDesenho(T._u2d.id, p) || T._u2d.p); } catch (e2) {} }
       var h = T.hover && Date.now() - T.hover.t < 4000 ? T.hover : null, al = null;
       if (h) { var t0 = trechoDe(est, h.trecho); if (t0) al = { trecho: t0, q: h.q }; }
       if (!al && p) al = tuboSob(est, p, { tol: 0.25, filtro: T.filtroTubo(cf.famId) });
@@ -871,7 +949,10 @@
       var t = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName || "") || t.isContentEditable) return;
       if (!T.ctx || !T.ctx.S || !T.ctx.S.alive) return;
       var sg = ev.shiftKey ? -1 : 1, md = T.modo();
-      if (md === "familia") {
+      if ((md === "familia" || md === "peca") && T._pose && T._pose.ima) {   /* na parede não há o que girar: Espaço troca de face */
+        var par = T._pose.parede; if (T.trocar[par]) { T.trocar = {}; T.trocarEm = null; } else { T.trocar = {}; T.trocar[par] = true; T.trocarEm = par; }
+        T._status("Outra face da parede — Espaço volta.");
+      } else if (md === "familia") {
         var ed = T.ctx.edit; ed.famRot = normAng(num(ed.famRot, 0) + sg * Math.PI / 2);
         T._status("Giro " + Math.round(ed.famRot * 180 / Math.PI) + "° — Espaço gira 90°, Shift+Espaço volta.");
       } else if (md === "peca") { var Uc = global.BimInstUI, pz = Uc && Uc.cfg ? String(Uc.cfg.peca || "") : "", pa = passoGiroPeca(pz); T.rot = ((T.rot + sg * pa) % 360 + 360) % 360; T.girouPeca = true; T._status("Giro " + T.rot + "°" + (pa === 45 ? " (sentido da saída)" : "") + " — Espaço gira " + pa + "°, Shift+Espaço volta."); }
@@ -884,6 +965,7 @@
     _repintar: function () {
       var md = T.modo(), e = T._ev; T._t = 0;
       if (md === "tubo" && T.hover && T.hover.vista === "3d" && e) T._moverTubo3d({ clientX: e.x, clientY: e.y });
+      else if ((md === "familia" || md === "peca") && T._vista === "3d" && e) T._mostrarPose(md, T.ctx.planoPonto ? T.ctx.planoPonto(e.x, e.y) : null, { clientX: e.x, clientY: e.y, shiftKey: e.shift });
       else if ((md === "familia" || md === "peca") && T._pose) T._mostrarPose(md, { x: T._pose.x, z: T._pose.z });
       var D = global.Bim2D, PM = global.BimPlantaModelar; if (T._ult2d && D && PM) T.mover2d(T._ult2d.id, null, T._ult2d.p);
     },
@@ -911,17 +993,18 @@
       var U = global.BimInstUI, PM = global.BimPlantaModelar; if (!U) return;
       T._instalado = true;
       document.addEventListener("keydown", T.tecla, true);
-      document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") setTimeout(function () { if (!T.modo()) T.limpar(); }, 0); }, false);
+      document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") setTimeout(function () { if (!T.modo()) T.limpar(); }, 0); }, true);   /* na CAPTURA: quem trata o Esc pode parar a propagação, e a prévia (e a cota) ficavam na tela depois de encerrar */
       /* o clique do acessório (3D, planta, corte) passa pela prévia */
       var cAc = U.cliqueAcessorio;
       U.cliqueAcessorio = function (ctx, p) { if (T.ctx && T.ativo() && T.cliqueTubo(ctx, p)) return; return cAc.apply(this, arguments); };
       /* a peça (caixa, ralo): a pose da prévia (giro, piso acabado) vai no clique */
       var cq = U.clique;
       U.clique = function (ctx, p, ev) {
-        if (T.ctx && T.ativo() && this.cfg && this.cfg.ferramenta === "peca" && ctx && p) {
-          var pose = T.posePecaEm(p), op0 = ctx.op;
+        if (T.ctx && T.ativo() && this.cfg && this.cfg.ferramenta === "peca" && ctx) {
+          var pose = T.poseNoClique("peca", p, ev), op0 = ctx.op;
+          if (!p && pose && pose.ima) p = { x: pose.x, y: pose.y, z: pose.z };
           /* item 8: o x/z da pose (no passo da grade, se ligada) — o mesmo lugar da prévia */
-          ctx = Object.assign({}, ctx, { op: function (o) { if (o && o.op === "peca" && pose) { o.rotY = pose.rotY; if (T.girouPeca && passoGiroPeca(o.peca) === 45) o.saidaGirada = true; o.x = pose.x; o.z = pose.z; if (pose.encaixe === "piso") o.y = pose.y; } return op0(o); } });
+          if (pose) ctx = Object.assign({}, ctx, { op: function (o) { if (o && o.op === "peca") { o.rotY = pose.rotY; if (!pose.ima && T.girouPeca && passoGiroPeca(o.peca) === 45) o.saidaGirada = true; o.x = pose.x; o.z = pose.z; if (pose.encaixe === "piso") o.y = pose.y; if (pose.ima) { o.y = pose.y; o.alturaPiso = pose.ima.altura; } } return op0(o); } });
         }
         return cq.call(this, ctx, p, ev);
       };
