@@ -1,4 +1,4 @@
-/*RA:695ee8d3e920b7a47f99cfded91c3aa4:84662fd3533880a4495d82882a54fe2d*/
+/*RA:d0f31a62fac51f74e73942190a74a804:11e808290ea51cc8e31afc118ee44817*/
 (function (a) {
 "use strict";
 function b(Qc, Rc) {
@@ -2490,22 +2490,25 @@ return Tc;
 function Oc(Qc, Rc, Sc) {
 Sc = Sc || {};
 var Tc = c(), Uc = b("HidAF", "./hidaf.js"), Vc = {}, Wc = [];
-Tc.conectoresDoEstado(Qc, Rc).forEach(function (ed) {
-if (!Vc[ed.famInst]) { Vc[ed.famInst] = []; Wc.push(ed.famInst); }
-Vc[ed.famInst].push({ id: Tc.cidDoPonto(ed.id) || ed.sistema, sistema: ed.sistema, dn: ed.dn, x: ed.x, y: ed.y, z: ed.z, parede: ed.parede || null });
+var Xc = b("HidComplementos", "./hidcomplementos.js"), Yc = {};
+if (Xc) r(Qc && Qc.familias).forEach(function (gd) { if (Xc.ehComplemento(gd.famId)) Yc[String(gd.id)] = 1; });
+Tc.conectoresDoEstado(Qc, Rc).forEach(function (gd) {
+if (Yc[String(gd.famInst)]) return;
+if (!Vc[gd.famInst]) { Vc[gd.famInst] = []; Wc.push(gd.famInst); }
+Vc[gd.famInst].push({ id: Tc.cidDoPonto(gd.id) || gd.sistema, sistema: gd.sistema, dn: gd.dn, x: gd.x, y: gd.y, z: gd.z, parede: gd.parede || null });
 });
-var Xc = {}, Yc = {}, Zc = {}; r(Qc && Qc.familias).forEach(function (ed) { Xc[ed.id] = ed.famId; Yc[ed.id] = ed.inst; Zc[ed.id] = ed.tipoId; });
-var _c = Sc.aparelhos || {}, $c = Sc.grupoDe || {}, ad = b("HidES", "./hides.js");
-var bd = Wc.filter(function (ed) { return Xc[ed] === ga; }).map(function (ed) { return { id: String(ed), grupo: $c[ed] != null ? $c[ed] : null, conectores: Vc[ed] }; });
-Wc = Wc.filter(function (ed) { return Xc[ed] !== ga; });
-var cd = Wc.map(function (ed) {
-var fd = _c[ed] || (Uc && Uc.aparelhoDaFamilia ? Uc.aparelhoDaFamilia(Xc[ed], Zc[ed], (Yc[ed] || {}).Uso) : null) || "";
-var gd = fd === "mictorio" && ad && ad.mictorioDe ? ad.mictorioDe(Yc[ed]).aparelho : null;
-return { id: String(ed), aparelho: fd, aparelhoEs: gd, saidaEsgoto: g(Yc[ed]), grupo: $c[ed] != null ? $c[ed] : null, conectores: Vc[ed] };
-}).filter(function (ed) { return !Sc.so || Sc.so.indexOf(ed.id) >= 0; });
-var dd = r(Qc && Qc.instalacoes && Qc.instalacoes.pecas).filter(function (ed) { return ed.sistema === "esgoto" && ca[ed.peca] || ed.peca === "ralo_seco" || ed.peca === "espera_maquina"; })
-.map(function (ed) { return { id: ed.id, peca: ed.peca, sistema: ed.sistema, dn: ed.dn, x: ed.x, y: ed.y, z: ed.z, grupo: $c[ed.id] != null ? $c[ed.id] : null }; });
-return { aparelhos: cd, pecas: dd, caixasGordura: bd, obstaculos: Nc(Qc, Rc), destinos: Sc.destinos || {}, grupos: Sc.grupos || [],
+var Zc = {}, _c = {}, $c = {}; r(Qc && Qc.familias).forEach(function (gd) { Zc[gd.id] = gd.famId; _c[gd.id] = gd.inst; $c[gd.id] = gd.tipoId; });
+var ad = Sc.aparelhos || {}, bd = Sc.grupoDe || {}, cd = b("HidES", "./hides.js");
+var dd = Wc.filter(function (gd) { return Zc[gd] === ga; }).map(function (gd) { return { id: String(gd), grupo: bd[gd] != null ? bd[gd] : null, conectores: Vc[gd] }; });
+Wc = Wc.filter(function (gd) { return Zc[gd] !== ga; });
+var ed = Wc.map(function (gd) {
+var hd = ad[gd] || (Uc && Uc.aparelhoDaFamilia ? Uc.aparelhoDaFamilia(Zc[gd], $c[gd], (_c[gd] || {}).Uso) : null) || "";
+var id = hd === "mictorio" && cd && cd.mictorioDe ? cd.mictorioDe(_c[gd]).aparelho : null;
+return { id: String(gd), aparelho: hd, aparelhoEs: id, saidaEsgoto: g(_c[gd]), grupo: bd[gd] != null ? bd[gd] : null, conectores: Vc[gd] };
+}).filter(function (gd) { return !Sc.so || Sc.so.indexOf(gd.id) >= 0; });
+var fd = r(Qc && Qc.instalacoes && Qc.instalacoes.pecas).filter(function (gd) { return gd.sistema === "esgoto" && ca[gd.peca] || gd.peca === "ralo_seco" || gd.peca === "espera_maquina"; })
+.map(function (gd) { return { id: gd.id, peca: gd.peca, sistema: gd.sistema, dn: gd.dn, x: gd.x, y: gd.y, z: gd.z, grupo: bd[gd.id] != null ? bd[gd.id] : null }; });
+return { aparelhos: ed, pecas: fd, caixasGordura: dd, obstaculos: Nc(Qc, Rc), destinos: Sc.destinos || {}, grupos: Sc.grupos || [],
 piso: Sc.piso, parametros: Sc.parametros || {}, opsModelo: Sc.opsModelo };
 }
 var Pc = {

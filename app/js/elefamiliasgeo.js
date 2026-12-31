@@ -1,4 +1,4 @@
-/*RA:4996d7a08a54dbd0bd649967ddcffc84:fcee91c3e2916fbb6fb97d612d40c42b*/
+/*RA:594d2c0a100d33e0c32544b2f1efce57:3735056c1f9c849bbfbd627f3fcea840*/
 (function (a) {
 "use strict";
 function b(z, A) {
@@ -112,6 +112,7 @@ function p(z, A) {
 var B = A.tipo === "dr" ? 1 : A.tipo === "dps" ? 2 : A.tipo === "cega" ? 3 : A.In > 63 ? 4 : 0;
 var C = { tp: B, n: Math.max(1, A.polos || 1), W: A.W, alt: A.Ht, Dc: A.Dc, Dt: A.Dt, Hf: A.Hf, "in": e(A.In, 0), cv: Math.max(0, " BCD".indexOf(g(A.curva) || " ")), ka: e(A.kA, 0), lig: A.ligado ? 1 : 0, vm: A.mp === "preto" ? 0 : 1 };
 if (B === 1) C.sens = e(A.sens, 30); if (B === 2) { C.claro = A.claro ? 1 : 0; C.imax = e(A.imax, 20); C.inom = e(A.inom, 0); C.uc = e(A.uc, 275); C.up = e(A.up, 0); }
+if (A.ficha) C.fi = 1;
 o(z, "ele_din", C, A.nivel, A.escondida);
 }
 function q(z, A) {

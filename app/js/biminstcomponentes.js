@@ -1,4 +1,4 @@
-/*RA:53d281834fc94a61012e88bb7e5cdd5e:92c0a29bc0805557ff142ddee0cea359*/
+/*RA:79dee5c1c17504a8c29697deaa7c4f45:901ae231cc02b34b0c26d2db17bee988*/
 (function (a) {
 "use strict";
 function b(oa) { return Array.isArray(oa) ? oa : []; }
@@ -213,7 +213,7 @@ var Ma = La.replace(/_/g, " ").trim(); if (Ma && Ia.indexOf(Ma) < 0) Ia.push(Ma)
 });
 var Ja = wa ? wa.id : "";
 var Ka = s(u({ conferirCotas: Ia, tipos: ta.map(L), tipoId: Ja, tipoPadrao: ua, famId: oa.id, id: "familia:" + oa.id, nome: c(oa.nome), grupo: pa, sistemas: b(oa.sistemas), material: "", dns: o(p(Ba)), fabricante: za, fonte: Aa,
-portas: Ca, selos: Da, comCota: Ea, icone: k + "fam-" + c(oa.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.webp",
+portas: Ca, selos: Da, comCota: Ea, icone: oa.semMiniatura ? "" : k + "fam-" + c(oa.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.webp",
 origem: qa, descricao: c(oa.descricao), sinonimos: [],
 acao: { tipo: "colocarFamilia", famId: oa.id, tipoId: Ja } }), { cat: /boia/.test(e(oa.nome)) ? "acessorio" : t[pa] || "", famId: oa.id, tipoNome: wa ? c(wa.nome) : "", fabricante: za, codigo: wa && wa.valores ? c(wa.valores.Codigo) : "" });
 if (!Ka.foto && wa && I[oa.id] && I[oa.id].test(wa.id)) Ka.icone = Ka.iconeModelo = k + "fam-" + c(oa.id).replace(/^hid-/, "") + "--" + c(wa.id).replace(/^t-/, "") + "-256.webp";

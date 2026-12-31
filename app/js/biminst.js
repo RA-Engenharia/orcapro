@@ -1,4 +1,4 @@
-/*RA:5eb8119c88485fdee293cfd3292e19fb:fe881cd87aaac5e02a9a57f9fd78cedf*/
+/*RA:48540c70fd705953e78ca0ab4b252873:ec625badd39f82b7ea2e0bb584f2e5ec*/
 (function (a) {
 "use strict";
 function b($c, ad) { var bd = Number($c); return isFinite(bd) ? bd : ad; }
@@ -2117,6 +2117,7 @@ var bd = b(ad.Largura, 0);
 if ($c.material === "painel_quadrado" && $c.aplicacao === "embutir" && Math.abs(bd - 0.6) < 0.0055) { $c.material = "painel_60x60"; $c.dn = "-"; }
 else if (($c.material === "plafon_quadrado" && /^(sobrepor|embutir)$/.test($c.aplicacao) || $c.material === "painel_quadrado" && $c.aplicacao === "embutir") && /^(12|18|24)$/.test($c.dn)) $c.material = "plafon_quadrada";
 else if ($c.material === "calha_tubular" && b(ad.Tubos, 0) > 0 && b(ad.Potencia_tubo_W, 0) > 0) $c.dn = sc(ad.Tubos, 1) + "x" + b(ad.Potencia_tubo_W, 0);
+else if ($c.material === "plafon_circular" && $c.aplicacao === "sobrepor" && /^1[23]$/.test($c.dn)) $c.dn = "12/13";
 else if ($c.material === "bloco_emergencia_2farois") $c.dn = "-";
 }
 function uc($c) {

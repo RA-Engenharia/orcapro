@@ -1,4 +1,4 @@
-/*RA:cb5fde04dd53a988cc8f0c6bdae300b6:f6e4c3bcf0effe518c9a465c7f19df14*/
+/*RA:f5c9db48988412dc27e7c904f226ad39:bdd41dfd108e399e597dd3cee0ad0d10*/
 (function (a) {
 "use strict";
 var b = Math.PI * 2;
@@ -1141,59 +1141,82 @@ function mb(gj, hj, ij) {
 var jj = hj.W, kj = hj.P, lj = hj.H, mj = jj * 1000 / gj.B, nj = kj * 1000 / gj.A,
 oj = gj.C / 1000, pj = gj.aba / 1000, qj = -kj / 2, rj = ij.N, sj = [], tj = ja("louca", "Tanque", c);
 var uj = lj - oj, vj = jj / 2, wj = gj.in, xj = ij.N > 20;
-function yj(ik, jk, kk, lk, mk, nk, ok) { return ka(ik, jk, kk, lk, { zW: qj, pF: mk, pB: nk, afB: ok || 0 }, rj); }
+function yj(tk, uk, vk, wk, xk, yk, zk) { return ka(tk, uk, vk, wk, { zW: qj, pF: xk, pB: yk, afB: zk || 0 }, rj); }
 var zj = {}, Aj = [];
-gj.fr.concat(gj.lado).forEach(function (ik) { if (ik[0] >= gj.aba && ik[0] <= gj.C) zj[ik[0]] = 1; });
+function Bj(tk) { return gj.recuo ? lb(gj.recuo, tk) * nj / 1000 + 0.004 : 0.004; }
+if (gj.recuo) gj.recuo.forEach(function (tk) { if (tk[0] >= gj.aba && tk[0] <= gj.C) zj[tk[0]] = 1; });
+gj.fr.concat(gj.lado).forEach(function (tk) { if (tk[0] >= gj.aba && tk[0] <= gj.C) zj[tk[0]] = 1; });
 zj[gj.aba] = 1; zj[gj.C] = 1; zj[gj.C - 12] = 1;
-Object.keys(zj).map(Number).sort(function (ik, jk) { return jk - ik; }).forEach(function (ik) {
-var jk = ik === gj.C ? 10 : 0;
-Aj.push(yj(lj - ik / 1000, lb(gj.lado, ik) * mj / 1000 - jk / 1000, lb(gj.fr, ik) * nj / 1000 - jk / 1000, 0.004, 4.5, 9));
+Object.keys(zj).map(Number).sort(function (tk, uk) { return uk - tk; }).forEach(function (tk) {
+var uk = tk === gj.C ? (gj.pe || 10) : 0;
+Aj.push(yj(lj - tk / 1000, lb(gj.lado, tk) * mj / 1000 - uk / 1000, lb(gj.fr, tk) * nj / 1000 - uk / 1000, Bj(tk), tk === gj.aba ? 4.5 : (gj.quina || 4.5), 9));
 });
 Aj[0] = M(Aj[0], true);
-var Bj = lb(gj.fr, 0) * nj / 1000;
-Aj.push(M(yj(lj - pj + 0.003, vj - 0.004, Bj - 0.004, 0.001, 5, 12), true), yj(lj - pj + 0.008, vj, Bj, 0, 5, 12), yj(lj - 0.008, vj, Bj + 0.001, 0, 5, 12), yj(lj - 0.002, vj - 0.003, Bj - 0.003, 0.002, 5, 12), M(yj(lj, vj - 0.009, Bj - 0.009, 0.006, 5, 12), true));
-var Cj = wj.hf * mj / 1000, Dj = wj.hb * mj / 1000, Ej = 1 - Dj / Cj, Fj = wj.db * nj / 1000, Gj = wj.df * nj / 1000, Hj = wj.rb ? 2.6 : 5, Ij = gj.C - 45;
-function Jj(ik) { return Math.min(wj.df, lb(gj.fr, ik) - 20); }
-var Kj = {}; [0, 8, 25, 50, 90, 150, 210, 260].concat(gj.fr.map(function (ik) { return ik[0]; })).forEach(function (ik) { if (ik < Ij - 25) Kj[ik] = 1; });
-var Lj = Object.keys(Kj).map(Number).sort(function (ik, jk) { return ik - jk; }).concat([Ij - 14, Ij]);
-var Mj = Lj.map(function (ik) { return [ik, ik ? Jj(ik) - (ik >= Ij ? 25 : 0) : wj.df + 4]; });
-Mj.forEach(function (ik, jk) {
-var kk = ik[0], lk = jk === Mj.length - 1, mk = Math.min(wj.hf, lb(gj.lado, kk) - 20) * mj / 1000 - (lk ? 0.014 : 0);
-Aj.push(yj(lj - kk / 1000, mk + (jk ? 0 : 0.005), ik[1] * nj / 1000, Fj + (lk ? 0.012 : (jk ? 0 : -0.005)), 5, Hj, Ej));
+var Cj = lb(gj.fr, 0) * nj / 1000;
+Aj.push(M(yj(lj - pj + 0.003, vj - 0.004, Cj - 0.004, 0.001, 5, 12), true), yj(lj - pj + 0.008, vj, Cj, 0, 5, 40), yj(lj - 0.008, vj, Cj + 0.001, 0, 5, 40), yj(lj - 0.002, vj - 0.003, Cj - 0.003, 0.002, 5, 40), M(yj(lj, vj - 0.009, Cj - 0.009, 0.006, 5, 12), true));
+var Dj = wj.hf * mj / 1000, Ej = wj.hb * mj / 1000, Fj = 1 - Ej / Dj, Gj = wj.db * nj / 1000, Hj = wj.df * nj / 1000, Ij = wj.rb ? 2.6 : 5, Jj = gj.C - 45;
+function Kj(tk) { return Math.min(wj.df, lb(gj.fr, tk) - 20); }
+var Lj = {}; [0, 8, 25, 50, 90, 150, 210, 260].concat(gj.fr.map(function (tk) { return tk[0]; })).forEach(function (tk) { if (tk < Jj - 25) Lj[tk] = 1; });
+var Mj = Object.keys(Lj).map(Number).sort(function (tk, uk) { return tk - uk; }).concat([Jj - 14, Jj]);
+var Nj = Mj.map(function (tk) { return [tk, tk ? Kj(tk) - (tk >= Jj ? 25 : 0) : wj.df + 4]; });
+Nj.forEach(function (tk, uk) {
+var vk = tk[0], wk = uk === Nj.length - 1, xk = Math.min(wj.hf, lb(gj.lado, vk) - 20) * mj / 1000 - (wk ? 0.014 : 0);
+var yk = gj.recuo ? Math.max(Gj, Bj(vk) + 0.016) : Gj;
+Aj.push(yj(lj - vk / 1000, xk + (uk ? 0 : 0.005), tk[1] * nj / 1000, yk + (wk ? 0.012 : (uk ? 0 : -0.005)), 5, Ij, Fj));
 });
 L(tj.m, Aj);
 sj.push(tj);
-var Nj = ja("esfregador", "Esfregador", c), Oj = xj ? gj.es[2] : Math.ceil(gj.es[2] / 2), Pj, Qj;
-function Rj(ik) {
-var jk = 1; while (jk < Mj.length - 2 && Mj[jk][1] > ik) jk++;
-var kk = Mj[jk - 1], lk = Mj[jk];
-return kk[0] + (lk[0] - kk[0]) * Math.max(0, Math.min(1, (kk[1] - ik) / (kk[1] - lk[1] || 1)));
+var Oj = ja("esfregador", "Esfregador", c), Pj = xj ? gj.es[2] : Math.ceil(gj.es[2] / 2), Qj, Rj;
+function Sj(tk) {
+var uk = 1; while (uk < Nj.length - 2 && Nj[uk][1] > tk) uk++;
+var vk = Nj[uk - 1], wk = Nj[uk];
+return vk[0] + (wk[0] - vk[0]) * Math.max(0, Math.min(1, (vk[1] - tk) / (vk[1] - wk[1] || 1)));
 }
-var Sj = gj.es[0], Tj = Math.min(gj.es[1], Mj[0][1] - 8);
-for (Pj = 0; Pj < Oj; Pj++) {
-var Uj = Sj + (Tj - Sj) * Pj / Math.max(1, Oj - 1), Vj = Rj(Uj), Wj = Math.min(wj.hf, lb(gj.lado, Vj) - 20) * mj / 1000 * 0.72, Xj = qj + (Uj - 1) * nj / 1000;
-W(Nj.m, [[-Wj, lj - Vj / 1000, Xj - 0.008], [-Wj * 0.55, lj - Vj / 1000, Xj], [Wj * 0.55, lj - Vj / 1000, Xj], [Wj, lj - Vj / 1000, Xj - 0.008]], 0.0042, xj ? 8 : 5, { rc: 0 });
+var Tj = gj.es[0], Uj = Math.min(gj.es[1], Nj[0][1] - 14), Vj = 7, Wj = xj ? [-1, -0.88, -0.6, 0, 0.6, 0.88, 1] : [-1, -0.6, 0, 0.6, 1], Xj = 0.0058;
+for (Qj = 0; Qj < Pj; Qj++) {
+var Yj = Tj + (Uj - Tj) * Qj / Math.max(1, Pj - 1), Zj = [];
+for (Rj = 0; Rj < Wj.length; Rj++) {
+var _j = Wj[Rj], $j = Yj + Vj * (1 - _j * _j), ak = Sj($j), bk = Math.min(wj.hf, lb(gj.lado, ak) - 20) * mj / 1000, ck = Math.pow(1 - Math.pow(Math.abs(_j) * 0.93, 5), 0.2);
+var dk = gj.recuo ? Math.max(Gj, Bj(ak) + 0.016) : Gj, ek = $j * nj / 1000, fk = (ek + dk) / 2;
+Zj.push([_j * 0.93 * bk, lj - ak / 1000 + 0.0022, qj + fk + (ek - fk) * ck - 0.0022]);
 }
-sj.push(Nj);
+W(Oj.m, Zj, Xj, 5, { rc: 0 });
+}
+sj.push(Oj);
+var gk = ja("furos-fixacao", "Furos de fixação", j), hk = xj ? 16 : 8;
+function ik(tk, uk, vk) {
+var wk = vk.slice().reverse().map(function (xk) { var yk = qj + xk[1] * nj / 1000; return O(lj - xk[0] / 1000, (tk + uk) / 2, (qj + yk) / 2, (uk - tk) / 2, (yk - qj) / 2, 0.005, 2); });
+L(tj.m, wk);
+}
+if (gj.apoio) {
+[-1, 1].forEach(function (tk) {
+ik(tk > 0 ? vj - 0.036 : -vj + 0.004, tk > 0 ? vj - 0.004 : -vj + 0.036, gj.apoio);
+T(gk.m, [[0.007, 0], [0.006, 0.001]], hk, { c: [tk * (vj - 0.0039), lj - 0.082, qj + 0.03], eixo: [tk, 0, 0] });
+});
+} else {
 Q(tj.m, { x0: -vj + 0.006, x1: vj - 0.006, y0: uj, y1: lj - pj + 0.004, z0: qj, z1: qj + 0.024, r: 0.006, rad: 0.008 }, ij);
-var Yj = ja("furos-fixacao", "Furos de fixação", j), Zj = vj - 0.028;
-[-1, 1].forEach(function (ik) { T(Yj.m, [[0.007, 0], [0.006, 0.001]], xj ? 16 : 8, { c: [ik * Zj, uj + 0.045, qj + 0.0242], eixo: [0, 0, 1] }); });
-sj.push(Yj);
-var _j = qj + gj.ralo * nj / 1000, $j = lj - Ij / 1000, ak = gj.furos, bk = ak ? ak[1] * mj / 1000 : 0, ck = ak ? qj + ak[0] / 1000 : 0;
-if (gj.col) {
-var dk = ja("coluna", "Coluna", c), ek = gj.col.fr, fk = gj.col.hw, gk = gj.col.tras * nj / 1000;
-function CL(ik, jk) { return yj(ik, (fk[1] + (fk[0] - fk[1]) * jk) * mj / 1000, (ek[1] + (ek[0] - ek[1]) * jk) * nj / 1000, gk, 3, 8); }
-L(dk.m, [M(CL(0, 0), true), CL(0.012, 0.012 / uj), CL(uj * 0.5, 0.5), CL(uj + 0.004, 1)]);
-sj.push(dk);
+if (gj.orelha) [-1, 1].forEach(function (tk) { ik(tk > 0 ? vj - 0.03 : -vj + 0.006, tk > 0 ? vj - 0.006 : -vj + 0.03, gj.orelha); });
+(gj.parafusos || [[gj.C - 45, 28]]).forEach(function (tk) {
+var uk = gj.orelha ? lb(gj.orelha, tk[0]) * nj / 1000 : 0.024;
+[-1, 1].forEach(function (vk) { T(gk.m, [[0.007, 0], [0.006, 0.001]], hk, { c: [vk * (vj - tk[1] / 1000), lj - tk[0] / 1000, qj + Math.max(0.024, uk) + 0.0002], eixo: [0, 0, 1] }); });
+});
+}
+sj.push(gk);
+var jk = qj + gj.ralo * nj / 1000, kk = lj - Jj / 1000, lk = gj.furos, mk = lk ? lk[1] * mj / 1000 : 0, nk = lk ? qj + lk[0] / 1000 : 0;
+if (gj.col && !hj.semColuna) {
+var ok = ja("coluna", "Coluna", c), pk = gj.col.fr, qk = gj.col.hw, rk = gj.col.tras * nj / 1000;
+function CL(tk, uk) { return yj(tk, (qk[1] + (qk[0] - qk[1]) * uk) * mj / 1000, (pk[1] + (pk[0] - pk[1]) * uk) * nj / 1000, rk, 3, 8); }
+L(ok.m, [M(CL(0, 0), true), CL(0.012, 0.012 / uj), CL(uj * 0.5, 0.5), CL(uj + 0.004, 1)]);
+sj.push(ok);
 }
 if (hj.metais > 0.5) {
-var hk = ja("metais", ak ? "Torneira e válvula" : "Válvula", d, true);
-if (ak) ca(hk.m, [-bk, lj, ck], 0.1, 0.14, ij, true);
-if (ak) ea(sj, [[bk, lj - 0.0004, ck, 0.0175]], ij);
-da(hk.m, [0, $j + 0.002, _j], 0.022, uj - 0.03, ij);
-W(hk.m, [[0, uj - 0.03, _j], [0, 0.06, _j], [0, 0.025, qj + 0.03], [0, 0.025, qj]], 0.02, ij.n, { rc: 0.04, arco: ij.arco });
-sj.push(hk);
-} else if (ak) ea(sj, [[-bk, lj - 0.0004, ck, 0.0175], [bk, lj - 0.0004, ck, 0.0175]], ij);
+var sk = ja("metais", lk ? "Torneira e válvula" : "Válvula", d, true);
+if (lk) ca(sk.m, [-mk, lj, nk], 0.1, 0.14, ij, true);
+if (lk) ea(sj, [[mk, lj - 0.0004, nk, 0.0175]], ij);
+da(sk.m, [0, kk + 0.002, jk], 0.022, uj - 0.03, ij);
+W(sk.m, [[0, uj - 0.03, jk], [0, 0.06, jk], [0, 0.025, qj + 0.03], [0, 0.025, qj]], 0.02, ij.n, { rc: 0.04, arco: ij.arco });
+sj.push(sk);
+} else if (lk && !gj.fo) ea(sj, [[-mk, lj - 0.0004, nk, 0.0175], [mk, lj - 0.0004, nk, 0.0175]], ij);
 return sj;
 }
 function nb(gj, hj) {

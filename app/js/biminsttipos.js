@@ -1,4 +1,4 @@
-/*RA:877dae0d1f9feaff888f0e25e27976df:fab6c782f191df334ec2cb89410e7980*/
+/*RA:881c9ec4dbd90bfde52bba534f93effe:143012bd17b2432a5675d7f6cd3fe17f*/
 (function (a) {
 "use strict";
 function b(la) { return Array.isArray(la) ? la : []; }
@@ -124,7 +124,7 @@ return la;
 }
 function Q(la, ma, na) {
 return b(la.tipos).map(function (oa) {
-return P({ id: ma + ":" + la.id + ":" + oa.id, cat: ma, nome: D(la.id, ma) + la.nome + " : " + (oa.nome || oa.id), familia: la.nome, famId: la.id, tipoId: oa.id, origem: na, icone: v({ famId: la.id, tipoNome: c(oa.nome), fabricante: c(oa.valores && oa.valores.Fabricante) || "(sem marca)", codigo: c(oa.valores && oa.valores.Codigo) }, J(F(la.id))) }, la, oa.id);
+return P({ id: ma + ":" + la.id + ":" + oa.id, cat: ma, nome: D(la.id, ma) + la.nome + " : " + (oa.nome || oa.id), familia: la.nome, famId: la.id, tipoId: oa.id, origem: na, icone: v({ famId: la.id, tipoNome: c(oa.nome), fabricante: c(oa.valores && oa.valores.Fabricante) || "(sem marca)", codigo: c(oa.valores && oa.valores.Codigo) }, la.semMiniatura ? "" : J(F(la.id))) }, la, oa.id);
 });
 }
 var R = {};

@@ -1,4 +1,4 @@
-/*RA:89d06849f72d1ab9b8a860a2fc9d87a7:f92db71d238e779f9caf034eddd6f3b2*/
+/*RA:a1537e3b5f3bac9905931431634d02dd:2aa39fb1433d1b65cdddd57e4ba2afff*/
 (function (a) {
 "use strict";
 function b(tb, ub) {
@@ -379,7 +379,7 @@ var wb = f(vb.Altura_montagem, 1.5);
 ub.grupo(0, wb, 0, 0, function (xb) {
 d.dispDin(xb, { W: f(vb.Largura, 0.0177), Ht: f(vb.Altura, 0.08), Dc: f(vb.Prof_corpo, 0.039), Dt: f(vb.Profundidade, 0.073), Hf: f(vb.Altura_frontal, 0.0448), polos: Math.max(1, Math.round(f(vb.Polos, 1))), tipo: tb,
 In: f(vb.Corrente_A, 0), curva: g(vb.Curva), kA: f(vb.Icn_kA, 0), sens: f(vb.Sensibilidade_mA, 30), imax: f(vb.Imax_kA, 20), inom: f(vb.Inominal_kA, 0), uc: f(vb.Uc_V, 275), up: f(vb.Up_kV, 0), claro: /^claro/i.test(g(vb.Cor_corpo)),
-ligado: A(vb, "Ligado"), mp: g(vb.Manipulo) === "preto" ? "preto" : "vermelho", nivel: 0 });
+ligado: A(vb, "Ligado"), mp: g(vb.Manipulo) === "preto" ? "preto" : "vermelho", ficha: g(vb.Gravacao) === "ficha", nivel: 0 });
 });
 };
 }
@@ -761,6 +761,7 @@ var rb = { "pvc amarelo caixa": "#ded028", "pvc preto da caixa": "#2c2b31", "pvc
 if (c && c.CORES) Object.keys(rb).forEach(function (tb) { c.CORES[tb] = rb[tb]; });
 if (c && c.registrar) c.registrar();
 var sb = {
+definicoesDin: { "ele-disjuntor": va, "ele-dr": xa, "ele-dps": za },
 ids: function () { return w.slice(); },
 obter: function (tb) { return c.obter(tb); },
 montarQuadro: bb, ligacoesDoQuadro: kb, octogonal3: pb, sinapi: qb, lerProjeto: $a,

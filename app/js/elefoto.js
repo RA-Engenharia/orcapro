@@ -1,8 +1,8 @@
-/*RA:302fc88da8805eff731711131ea06ec2:2bb8f3ce0f34a7a720e04589e32e6ed8*/
+/*RA:c232a4e691713b97e4f3842de916ec19:509f0cf44144a47353b30dc3d3732c9e*/
 (function (a) {
 "use strict";
 var b = Math.PI * 2, c = Math.PI;
-function d(X, Y) { if (a[X]) return a[X]; if (typeof require === "function") { try { return require(Y); } catch (Z) { return null; } } return null; }
+function d($, aa) { if (a[$]) return a[$]; if (typeof require === "function") { try { return require(aa); } catch (ba) { return null; } } return null; }
 function e() { return d("HidPecaFoto", "./hidpecafoto.js"); }
 function f() { return e().chapa; }
 function g() { return d("EleFotoChao", "./elefotochao.js"); }
@@ -13,211 +13,215 @@ function k() { return d("EleFotoLum", "./elefotolum.js"); }
 function l() { return d("EleFotoCaixa", "./elefotocaixa.js"); }
 function m() { return d("EleFotoPlaca", "./elefotoplaca.js"); }
 function n() { return d("EleFotoTerminal", "./elefototerminal.js"); }
-function o() { return [g(), h(), i(), j(), k(), l(), m(), n()].filter(Boolean); }
-function p(X, Y) { var Z, _; for (Z = 0; Z < X.v.length; Z++) { _ = X.v[Z]; X.v[Z] = [_[0], (Y || 0) - _[2], _[1], _[3] || 0]; } return X; }
-function q(X, Y, Z, _) {
-var $ = X.length, aa = [], ba, ca, da = [], ea = f().area(X) > 0 ? X : X.slice().reverse();
-for (ba = 0; ba < $; ba++) { var fa = ea[ba], ga = ea[(ba + 1) % $], ha = ga[0] - fa[0], ia = ga[1] - fa[1], ja = Math.sqrt(ha * ha + ia * ia); aa.push({ p: [fa[0] - ia / ja * Y, fa[1] + ha / ja * Y], u: [ha / ja, ia / ja] }); }
-for (ba = 0; ba < $; ba++) {
-var ka = aa[(ba + $ - 1) % $], la = aa[ba], ma = ka.u[0] * la.u[1] - ka.u[1] * la.u[0], na = ((la.p[0] - ka.p[0]) * la.u[1] - (la.p[1] - ka.p[1]) * la.u[0]) / ma, oa = [ka.p[0] + ka.u[0] * na, ka.p[1] + ka.u[1] * na];
-var pa = Math.acos(Math.max(-1, Math.min(1, ka.u[0] * la.u[0] + ka.u[1] * la.u[1]))), qa = Z * Math.tan(pa / 2), ra = [oa[0] - ka.u[0] * qa - ka.u[1] * Z, oa[1] - ka.u[1] * qa + ka.u[0] * Z], sa = Math.atan2(-ka.u[0], ka.u[1]);
-for (ca = 0; ca <= _; ca++) { var ta = sa + pa * ca / _; da.push([ra[0] + Z * Math.cos(ta), ra[1] + Z * Math.sin(ta)]); }
+function o() { return d("EleFotoModulo", "./elefotomodulo.js"); }
+function p() { return d("EleFotoLuz", "./elefotoluz.js"); }
+function q() { return d("EleFotoInfra", "./elefotoinfra.js"); }
+function r() { return [g(), h(), i(), j(), k(), l(), m(), n(), o(), q(), p(), s()].filter(Boolean); }
+function s() { return d("EleFotoEmenda", "./elefotoemenda.js"); }
+function t($, aa) { var ba, ca; for (ba = 0; ba < $.v.length; ba++) { ca = $.v[ba]; $.v[ba] = [ca[0], (aa || 0) - ca[2], ca[1], ca[3] || 0]; } return $; }
+function u($, aa, ba, ca) {
+var da = $.length, ea = [], fa, ga, ha = [], ia = f().area($) > 0 ? $ : $.slice().reverse();
+for (fa = 0; fa < da; fa++) { var ja = ia[fa], ka = ia[(fa + 1) % da], la = ka[0] - ja[0], ma = ka[1] - ja[1], na = Math.sqrt(la * la + ma * ma); ea.push({ p: [ja[0] - ma / na * aa, ja[1] + la / na * aa], u: [la / na, ma / na] }); }
+for (fa = 0; fa < da; fa++) {
+var oa = ea[(fa + da - 1) % da], pa = ea[fa], qa = oa.u[0] * pa.u[1] - oa.u[1] * pa.u[0], ra = ((pa.p[0] - oa.p[0]) * pa.u[1] - (pa.p[1] - oa.p[1]) * pa.u[0]) / qa, sa = [oa.p[0] + oa.u[0] * ra, oa.p[1] + oa.u[1] * ra];
+var ta = Math.acos(Math.max(-1, Math.min(1, oa.u[0] * pa.u[0] + oa.u[1] * pa.u[1]))), ua = ba * Math.tan(ta / 2), va = [sa[0] - oa.u[0] * ua - oa.u[1] * ba, sa[1] - oa.u[1] * ua + oa.u[0] * ba], wa = Math.atan2(-oa.u[0], oa.u[1]);
+for (ga = 0; ga <= ca; ga++) { var xa = wa + ta * ga / ca; ha.push([va[0] + ba * Math.cos(xa), va[1] + ba * Math.sin(xa)]); }
 }
-return da;
+return ha;
 }
-function r(X, Y) { return [[-X / 2, -Y / 2], [X / 2, -Y / 2], [X / 2, Y / 2], [-X / 2, Y / 2]]; }
-var s = [[0, 2.6], [0.4, 3.6], [1.7, 5], [3.6, 6.2], [5.4, 6.85], [7.5, 7.15]], t = 9.5;
-function u(X, Y) {
-var Z = Y / 2 - Math.abs(X), _, $; if (Z >= 7.5) { $ = X / (Y / 2 - 7.5); return t - (t - 7.15) * $ * $; }
-for (_ = 1; _ < s.length; _++) if (Z <= s[_][0]) { $ = (Z - s[_ - 1][0]) / (s[_][0] - s[_ - 1][0]); return s[_ - 1][1] + (s[_][1] - s[_ - 1][1]) * $; }
-return t;
+function v($, aa) { return [[-$ / 2, -aa / 2], [$ / 2, -aa / 2], [$ / 2, aa / 2], [-$ / 2, aa / 2]]; }
+var w = [[0, 2.6], [0.4, 3.6], [1.7, 5], [3.6, 6.2], [5.4, 6.85], [7.5, 7.15]], x = 9.5;
+function y($, aa) {
+var ba = aa / 2 - Math.abs($), ca, da; if (ba >= 7.5) { da = $ / (aa / 2 - 7.5); return x - (x - 7.15) * da * da; }
+for (ca = 1; ca < w.length; ca++) if (ba <= w[ca][0]) { da = (ba - w[ca - 1][0]) / (w[ca][0] - w[ca - 1][0]); return w[ca - 1][1] + (w[ca][1] - w[ca - 1][1]) * da; }
+return x;
 }
-function v(X) {
-var Y = e(), Z = Y.Bruta(), _ = f().Obra(Z), $ = X.nivel || 0, aa = X.L / 2, ba = X.W / 2, ca = X.janelas, da = 1.3, ea, fa;
-function ga(ya, za) { return X.deitada ? [za, -ya] : [ya, -za]; }
-function ha(ya, za) { return X.deitada ? [-za, ya] : [ya, -za]; }
-function ia(ya) { ya.sort(function (za, Aa) { return za - Aa; }); return ya.filter(function (za, Aa) { return !Aa || za - ya[Aa - 1] > 0.02; }); }
-var ja = [], ka = [], la = $ === 0 ? [0, 0.4, 1.7, 3.6, 5.4, 7.5] : $ === 1 ? [0, 1.7, 7.5] : [0, 5.4], ma = $ === 0 ? [0, 0.45, 1.6] : $ === 1 ? [0, 1] : [0];
-la.forEach(function (ya) { ja.push(-aa + ya, aa - ya); }); ma.forEach(function (ya) { ka.push(-ba + ya, ba - ya); });
-ca.forEach(function (ya) { ja.push(ya.t0 - da, ya.t1 + da); ka.push(ya.s0 - ya.b0, ya.s1 + ya.b1); });
-if ($ === 0) [-0.62, -0.3, 0, 0.3, 0.62].forEach(function (ya) { ja.push(ya * aa); }); else if ($ === 1) ja.push(0);
-ja = ia(ja); ka = ia(ka);
-function na(ya, za) { var Aa = ba - Math.abs(ya), Ba = 1.6, Ca = Aa < Ba ? Ba - Math.sqrt(Math.max(0, Ba * Ba - (Ba - Aa) * (Ba - Aa))) : 0, Da = u(za, X.L); return Math.max(Da - Ca, Math.min(Da, 1.8)); }
-function oa(ya, za) { var Aa = aa - Math.abs(za), Ba = 2.4; return $ < 2 && Aa < Ba ? ya * (1 - (Ba - Math.sqrt(Ba * Ba - (Ba - Aa) * (Ba - Aa))) / ba) : ya; }
-Y.abrir(Z); Z.luz = true;
-var pa = ja.map(function (ya) { return ka.map(function (za) { var Aa = ga(oa(za, ya), ya); Z.v.push([Aa[0], na(za, ya), Aa[1], 0]); return Z.v.length - 1; }); });
-function qa(ya, za) { return ca.some(function (Aa) { return ya > Aa.t0 - da && ya < Aa.t1 + da && za > Aa.s0 - Aa.b0 && za < Aa.s1 + Aa.b1; }); }
-function ra(ya, za, Aa, Ba) { var Ca = Z.v[ya], Da = Z.v[za], Ea = Z.v[Aa], Fa = (Da[2] - Ca[2]) * (Ea[0] - Ca[0]) - (Da[0] - Ca[0]) * (Ea[2] - Ca[2]); if ((Fa > 0) === Ba) Y.tri(Z, ya, za, Aa); else Y.tri(Z, ya, Aa, za); }
-for (ea = 0; ea + 1 < ja.length; ea++) for (fa = 0; fa + 1 < ka.length; fa++) if (!qa((ja[ea] + ja[ea + 1]) / 2, (ka[fa] + ka[fa + 1]) / 2)) { ra(pa[ea][fa], pa[ea + 1][fa], pa[ea + 1][fa + 1], true); ra(pa[ea][fa], pa[ea + 1][fa + 1], pa[ea][fa + 1], true); }
-var sa = []; for (fa = 0; fa < ka.length; fa++) sa.push([ka[fa], ja[0]]); for (ea = 1; ea < ja.length; ea++) sa.push([ka[ka.length - 1], ja[ea]]); for (fa = ka.length - 2; fa >= 0; fa--) sa.push([ka[fa], ja[ja.length - 1]]); for (ea = ja.length - 2; ea > 0; ea--) sa.push([ka[0], ja[ea]]);
-function ta(ya) { return function (za, Aa) { var Ba = ha(za, Aa); return na(Ba[0], Ba[1]) - ya; }; }
-var ua = sa.map(function (ya) { return ga(oa(ya[0], ya[1]), ya[1]); }); if (f().area(ua) < 0) { ua.reverse(); sa.reverse(); }
-var va = _.anel(ua, 0), wa = _.anel(ua, 0), xa = []; sa.forEach(function (ya, za) { Z.v[va.i + za][1] = na(ya[0], ya[1]); }); _.faixa(va, wa);
-ca.forEach(function (ya) {
-var za = ya.s0 - ya.b0, Aa = ya.s1 + ya.b1, Ba = ya.t0 - da, Ca = ya.t1 + da, Da = ja.filter(function (La) { return La > Ba + 0.01 && La < Ca - 0.01; }), Ea = ka.filter(function (La) { return La > za + 0.01 && La < Aa - 0.01; }), Fa = [[za, Ba]];
-Ea.forEach(function (La) { Fa.push([La, Ba]); }); Fa.push([Aa, Ba]); Da.forEach(function (La) { Fa.push([Aa, La]); }); Fa.push([Aa, Ca]); Ea.slice().reverse().forEach(function (La) { Fa.push([La, Ca]); }); Fa.push([za, Ca]); Da.slice().reverse().forEach(function (La) { Fa.push([za, La]); });
-var Ga = Fa.map(function (La) { return ga(La[0], La[1]); }), Ha = Fa.map(function (La) { return ga(Math.max(ya.s0, Math.min(ya.s1, La[0])), Math.max(ya.t0, Math.min(ya.t1, La[1]))); });
-if (f().area(Ga) < 0) { Ga.reverse(); Ha.reverse(); }
-var Ia = _.anel(Ga, ta(0)), Ja = _.anel(Ha, ta(1.1), 0.1), Ka = _.anel(Ha, 0); _.faixa(Ia, Ja, true); _.faixa(Ja, Ka, true); xa.push(Ka);
+function z($) {
+var aa = e(), ba = aa.Bruta(), ca = f().Obra(ba), da = $.nivel || 0, ea = $.L / 2, fa = $.W / 2, ga = $.janelas, ha = 1.3, ia, ja;
+function ka(Ca, Da) { return $.deitada ? [Da, -Ca] : [Ca, -Da]; }
+function la(Ca, Da) { return $.deitada ? [-Da, Ca] : [Ca, -Da]; }
+function ma(Ca) { Ca.sort(function (Da, Ea) { return Da - Ea; }); return Ca.filter(function (Da, Ea) { return !Ea || Da - Ca[Ea - 1] > 0.02; }); }
+var na = [], oa = [], pa = da === 0 ? [0, 0.4, 1.7, 3.6, 5.4, 7.5] : da === 1 ? [0, 1.7, 7.5] : [0, 5.4], qa = da === 0 ? [0, 0.45, 1.6] : da === 1 ? [0, 1] : [0];
+pa.forEach(function (Ca) { na.push(-ea + Ca, ea - Ca); }); qa.forEach(function (Ca) { oa.push(-fa + Ca, fa - Ca); });
+ga.forEach(function (Ca) { na.push(Ca.t0 - ha, Ca.t1 + ha); oa.push(Ca.s0 - Ca.b0, Ca.s1 + Ca.b1); });
+if (da === 0) [-0.62, -0.3, 0, 0.3, 0.62].forEach(function (Ca) { na.push(Ca * ea); }); else if (da === 1) na.push(0);
+na = ma(na); oa = ma(oa);
+function ra(Ca, Da) { var Ea = fa - Math.abs(Ca), Fa = 1.6, Ga = Ea < Fa ? Fa - Math.sqrt(Math.max(0, Fa * Fa - (Fa - Ea) * (Fa - Ea))) : 0, Ha = y(Da, $.L); return Math.max(Ha - Ga, Math.min(Ha, 1.8)); }
+function sa(Ca, Da) { var Ea = ea - Math.abs(Da), Fa = 2.4; return da < 2 && Ea < Fa ? Ca * (1 - (Fa - Math.sqrt(Fa * Fa - (Fa - Ea) * (Fa - Ea))) / fa) : Ca; }
+aa.abrir(ba); ba.luz = true;
+var ta = na.map(function (Ca) { return oa.map(function (Da) { var Ea = ka(sa(Da, Ca), Ca); ba.v.push([Ea[0], ra(Da, Ca), Ea[1], 0]); return ba.v.length - 1; }); });
+function ua(Ca, Da) { return ga.some(function (Ea) { return Ca > Ea.t0 - ha && Ca < Ea.t1 + ha && Da > Ea.s0 - Ea.b0 && Da < Ea.s1 + Ea.b1; }); }
+function va(Ca, Da, Ea, Fa) { var Ga = ba.v[Ca], Ha = ba.v[Da], Ia = ba.v[Ea], Ja = (Ha[2] - Ga[2]) * (Ia[0] - Ga[0]) - (Ha[0] - Ga[0]) * (Ia[2] - Ga[2]); if ((Ja > 0) === Fa) aa.tri(ba, Ca, Da, Ea); else aa.tri(ba, Ca, Ea, Da); }
+for (ia = 0; ia + 1 < na.length; ia++) for (ja = 0; ja + 1 < oa.length; ja++) if (!ua((na[ia] + na[ia + 1]) / 2, (oa[ja] + oa[ja + 1]) / 2)) { va(ta[ia][ja], ta[ia + 1][ja], ta[ia + 1][ja + 1], true); va(ta[ia][ja], ta[ia + 1][ja + 1], ta[ia][ja + 1], true); }
+var wa = []; for (ja = 0; ja < oa.length; ja++) wa.push([oa[ja], na[0]]); for (ia = 1; ia < na.length; ia++) wa.push([oa[oa.length - 1], na[ia]]); for (ja = oa.length - 2; ja >= 0; ja--) wa.push([oa[ja], na[na.length - 1]]); for (ia = na.length - 2; ia > 0; ia--) wa.push([oa[0], na[ia]]);
+function xa(Ca) { return function (Da, Ea) { var Fa = la(Da, Ea); return ra(Fa[0], Fa[1]) - Ca; }; }
+var ya = wa.map(function (Ca) { return ka(sa(Ca[0], Ca[1]), Ca[1]); }); if (f().area(ya) < 0) { ya.reverse(); wa.reverse(); }
+var za = ca.anel(ya, 0), Aa = ca.anel(ya, 0), Ba = []; wa.forEach(function (Ca, Da) { ba.v[za.i + Da][1] = ra(Ca[0], Ca[1]); }); ca.faixa(za, Aa);
+ga.forEach(function (Ca) {
+var Da = Ca.s0 - Ca.b0, Ea = Ca.s1 + Ca.b1, Fa = Ca.t0 - ha, Ga = Ca.t1 + ha, Ha = na.filter(function (Pa) { return Pa > Fa + 0.01 && Pa < Ga - 0.01; }), Ia = oa.filter(function (Pa) { return Pa > Da + 0.01 && Pa < Ea - 0.01; }), Ja = [[Da, Fa]];
+Ia.forEach(function (Pa) { Ja.push([Pa, Fa]); }); Ja.push([Ea, Fa]); Ha.forEach(function (Pa) { Ja.push([Ea, Pa]); }); Ja.push([Ea, Ga]); Ia.slice().reverse().forEach(function (Pa) { Ja.push([Pa, Ga]); }); Ja.push([Da, Ga]); Ha.slice().reverse().forEach(function (Pa) { Ja.push([Da, Pa]); });
+var Ka = Ja.map(function (Pa) { return ka(Pa[0], Pa[1]); }), La = Ja.map(function (Pa) { return ka(Math.max(Ca.s0, Math.min(Ca.s1, Pa[0])), Math.max(Ca.t0, Math.min(Ca.t1, Pa[1]))); });
+if (f().area(Ka) < 0) { Ka.reverse(); La.reverse(); }
+var Ma = ca.anel(Ka, xa(0)), Na = ca.anel(La, xa(1.1), 0.1), Oa = ca.anel(La, 0); ca.faixa(Ma, Na, true); ca.faixa(Na, Oa, true); Ba.push(Oa);
 });
-_.regiao(wa, xa, false); Y.fechar(Z);
-return Z;
+ca.regiao(Aa, Ba, false); aa.fechar(ba);
+return ba;
 }
-var w = { u: 42, v: 22, frente: 9.6, fundo: 25.4 }, x = 22.37, y = 42.7, z = 46, A = 8.5;
-var B = [[-20, 0], [-10.6, -9.6], [10.6, -9.6], [20, 0], [10.6, 9.6], [-10.6, 9.6]], C = 3.4, D = [[-9.5, 0], [9.5, 0], [0, 3]];
-var E = [[[0, 0], [0.3, 0.13], [0.6, 0.5], [0.95, 1.7], [1.6, 5.6], [2, 7.4], [2.5, 8.2], [3.1, 8.5]], [[0, 0], [0.6, 0.5], [1.6, 5.6], [3.1, 8.5]], [[0, 0], [2.2, 8.5]]];
-function F(X, Y, Z, _, $) { return X.anel(Y.map(function (aa) { return Z(aa[0], aa[1]); }), _, $); }
-function G(X, Y, Z) {
-var _ = e(), $ = Z.modulo, aa = f().Obra($), ba = X.nivel || 0, ca = w.frente, da = ba === 0 ? 3 : 1, ea = ca - A, fa = X.furo / 2, ga = ba === 0 ? 16 : 8;
-_.abrir($);
-var ha = function (pa) { return ba === 2 ? q(r(w.u, w.v), pa, 0.01, 1) : q(r(w.u, w.v), pa, Math.max(0.1, 1.3 - pa), da); };
-var ia = function (pa) { return ba === 2 ? q(B, pa, 0.6, 1) : q(B, pa, C, ba === 0 ? 3 : 1); };
-var ja = F(aa, ha(0.5), Y, ca, 0.05), ka = [ja, F(aa, ha(0), Y, ca - 0.5), F(aa, ha(0), Y, 0)];
-if (ba < 2) { var la = function (pa, qa) { return q(r(pa, qa), 0, 0.4, da); }; ka.push(F(aa, la(44.4, X.flange), Y, 0), F(aa, la(44.4, X.flange), Y, -1.9), F(aa, la(39, 21), Y, -1.9), F(aa, la(39, 21), Y, -14.7)); }
-aa.regiao(aa.volta(ka), [], false);
-var ma = E[ba].map(function (pa, qa) { return F(aa, ia(pa[0]), Y, ca - pa[1], qa ? 0 : 0.05); }), na = ma[ma.length - 1];
-aa.regiao(ja, [ma[0]], true, "ele-tom" + ba + (X.vertical ? "v" : "h")); ma.forEach(function (pa, qa) { if (qa) aa.faixa(ma[qa - 1], pa, true); });
-var oa = [];
-D.forEach(function (pa) {
-function qa(Ja) { return f().circulo(Ja, ga).map(function (Ka) { return [Ka[0] + pa[0], Ka[1] + pa[1]]; }); }
-if (ba === 2) { var ra = aa; void ra; var sa = f().Obra(Z.escuro); _.abrir(Z.escuro); var ta = F(sa, f().circulo(fa, 5).map(function (Ja) { return [Ja[0] + pa[0], Ja[1] + pa[1]]; }), Y, ea + 0.15), ua = F(sa, f().circulo(fa, 5).map(function (Ja) { return [Ja[0] + pa[0], Ja[1] + pa[1]]; }), Y, ea - 0.2); sa.faixa(ta, ua); sa.regiao(ta, [], true); sa.regiao(ua, [], false); _.fechar(Z.escuro); return; }
-var va = F(aa, qa(fa + 0.7), Y, ea), wa = F(aa, qa(fa), Y, ea - 0.45), xa = F(aa, qa(fa), Y, ea - 8.5); oa.push(va); aa.faixa(va, wa, true); aa.faixa(wa, xa, true); aa.regiao(xa, [], true);
-var ya = f().Obra(Z.latao); _.abrir(Z.latao);
-if (ba === 0) {
-var za = f().circulo(1, ga).map(function (Ja) { var Ka = pa[1] ? Ja[1] : Ja[0], La = pa[1] ? Ja[0] : Ja[1], Ma = 0.42 * fa * La * Math.pow(Math.abs(La), 0.4), Na = 0.94 * fa * Ka; return pa[1] ? [Ma + pa[0], Na + pa[1]] : [Na + pa[0], Ma + pa[1]]; });
-var Aa = F(ya, qa(fa - 0.02), Y, ea - 0.9), Ba = F(ya, qa(fa - 0.02), Y, ea - 1.3), Ca = F(ya, za, Y, ea - 3.4); ya.faixa(Aa, Ba); ya.faixa(Aa, Ca, true); ya.faixa(Ca, Ba, true);
-var Da = f().Obra(Z.escuro), Ea = f().circulo(fa - 0.1, 8).map(function (Ja) { return [Ja[0] + pa[0], Ja[1] + pa[1]]; }); _.abrir(Z.escuro); var Fa = F(Da, Ea, Y, ea - 5), Ga = F(Da, Ea, Y, ea - 5.5); Da.faixa(Fa, Ga); Da.regiao(Fa, [], true); Da.regiao(Ga, [], false); _.fechar(Z.escuro);
-} else { var Ha = F(ya, qa(fa - 0.02), Y, ea - 2), Ia = F(ya, qa(fa - 0.02), Y, ea - 2.6); ya.faixa(Ha, Ia); ya.regiao(Ha, [], true); ya.regiao(Ia, [], false); }
-_.fechar(Z.latao);
+var A = { u: 42, v: 22, frente: 9.6, fundo: 25.4 }, B = 22.37, C = 42.7, D = 46, E = 8.5;
+var F = [[-20, 0], [-10.6, -9.6], [10.6, -9.6], [20, 0], [10.6, 9.6], [-10.6, 9.6]], G = 3.4, H = [[-9.5, 0], [9.5, 0], [0, 3]];
+var I = [[[0, 0], [0.3, 0.13], [0.6, 0.5], [0.95, 1.7], [1.6, 5.6], [2, 7.4], [2.5, 8.2], [3.1, 8.5]], [[0, 0], [0.6, 0.5], [1.6, 5.6], [3.1, 8.5]], [[0, 0], [2.2, 8.5]]];
+function J($, aa, ba, ca, da) { return $.anel(aa.map(function (ea) { return ba(ea[0], ea[1]); }), ca, da); }
+function K($, aa, ba) {
+var ca = e(), da = ba.modulo, ea = f().Obra(da), fa = $.nivel || 0, ga = A.frente, ha = fa === 0 ? 3 : 1, ia = ga - E, ja = $.furo / 2, ka = fa === 0 ? 16 : 8;
+ca.abrir(da);
+var la = function (ta) { return fa === 2 ? u(v(A.u, A.v), ta, 0.01, 1) : u(v(A.u, A.v), ta, Math.max(0.1, 1.3 - ta), ha); };
+var ma = function (ta) { return fa === 2 ? u(F, ta, 0.6, 1) : u(F, ta, G, fa === 0 ? 3 : 1); };
+var na = J(ea, la(0.5), aa, ga, 0.05), oa = [na, J(ea, la(0), aa, ga - 0.5), J(ea, la(0), aa, 0)];
+if (fa < 2) { var pa = function (ta, ua) { return u(v(ta, ua), 0, 0.4, ha); }; oa.push(J(ea, pa(44.4, $.flange), aa, 0), J(ea, pa(44.4, $.flange), aa, -1.9), J(ea, pa(39, 21), aa, -1.9), J(ea, pa(39, 21), aa, -14.7)); }
+ea.regiao(ea.volta(oa), [], false);
+var qa = I[fa].map(function (ta, ua) { return J(ea, ma(ta[0]), aa, ga - ta[1], ua ? 0 : 0.05); }), ra = qa[qa.length - 1];
+ea.regiao(na, [qa[0]], true, "ele-tom" + fa + ($.vertical ? "v" : "h")); qa.forEach(function (ta, ua) { if (ua) ea.faixa(qa[ua - 1], ta, true); });
+var sa = [];
+H.forEach(function (ta) {
+function ua(Na) { return f().circulo(Na, ka).map(function (Oa) { return [Oa[0] + ta[0], Oa[1] + ta[1]]; }); }
+if (fa === 2) { var va = ea; void va; var wa = f().Obra(ba.escuro); ca.abrir(ba.escuro); var xa = J(wa, f().circulo(ja, 5).map(function (Na) { return [Na[0] + ta[0], Na[1] + ta[1]]; }), aa, ia + 0.15), ya = J(wa, f().circulo(ja, 5).map(function (Na) { return [Na[0] + ta[0], Na[1] + ta[1]]; }), aa, ia - 0.2); wa.faixa(xa, ya); wa.regiao(xa, [], true); wa.regiao(ya, [], false); ca.fechar(ba.escuro); return; }
+var za = J(ea, ua(ja + 0.7), aa, ia), Aa = J(ea, ua(ja), aa, ia - 0.45), Ba = J(ea, ua(ja), aa, ia - 8.5); sa.push(za); ea.faixa(za, Aa, true); ea.faixa(Aa, Ba, true); ea.regiao(Ba, [], true);
+var Ca = f().Obra(ba.latao); ca.abrir(ba.latao);
+if (fa === 0) {
+var Da = f().circulo(1, ka).map(function (Na) { var Oa = ta[1] ? Na[1] : Na[0], Pa = ta[1] ? Na[0] : Na[1], Qa = 0.42 * ja * Pa * Math.pow(Math.abs(Pa), 0.4), Ra = 0.94 * ja * Oa; return ta[1] ? [Qa + ta[0], Ra + ta[1]] : [Ra + ta[0], Qa + ta[1]]; });
+var Ea = J(Ca, ua(ja - 0.02), aa, ia - 0.9), Fa = J(Ca, ua(ja - 0.02), aa, ia - 1.3), Ga = J(Ca, Da, aa, ia - 3.4); Ca.faixa(Ea, Fa); Ca.faixa(Ea, Ga, true); Ca.faixa(Ga, Fa, true);
+var Ha = f().Obra(ba.escuro), Ia = f().circulo(ja - 0.1, 8).map(function (Na) { return [Na[0] + ta[0], Na[1] + ta[1]]; }); ca.abrir(ba.escuro); var Ja = J(Ha, Ia, aa, ia - 5), Ka = J(Ha, Ia, aa, ia - 5.5); Ha.faixa(Ja, Ka); Ha.regiao(Ja, [], true); Ha.regiao(Ka, [], false); ca.fechar(ba.escuro);
+} else { var La = J(Ca, ua(ja - 0.02), aa, ia - 2), Ma = J(Ca, ua(ja - 0.02), aa, ia - 2.6); Ca.faixa(La, Ma); Ca.regiao(La, [], true); Ca.regiao(Ma, [], false); }
+ca.fechar(ba.latao);
 });
-aa.regiao(na, oa, true, "ele-fun" + ba + (X.vertical ? "v" : "h") + (ba < 2 ? fa : "")); _.fechar($);
-I(X, Y, Z, ba, [[13.1, 14.2, -23.6], [0.8, 11.4, -21.4], [-13.1, 14.2, -23.6]], true);
+ea.regiao(ra, sa, true, "ele-fun" + fa + ($.vertical ? "v" : "h") + (fa < 2 ? ja : "")); ca.fechar(da);
+M($, aa, ba, fa, [[13.1, 14.2, -23.6], [0.8, 11.4, -21.4], [-13.1, 14.2, -23.6]], true);
 }
-function H(X, Y, Z) {
-var _ = e(), $ = Z.modulo, aa = f().Obra($), ba = X.nivel || 0, ca = w.u / 2, da = w.v / 2 - 0.1, ea = X.esquema, fa = ba === 0 ? 2 : 1;
-function ga(oa) { return 9.6 + 2.3 * oa / ca; }
-function ha(oa, pa, qa) { var ra = ba === 2 ? r(2 * (ca - oa), 2 * (da - pa)) : q(r(2 * (ca - oa), 2 * (da - pa)), 0, 0.7, fa), sa = $.v.length, ta = F(aa, ra, Y, 0); var ua = f().virado(ra.map(function (wa) { return Y(wa[0], wa[1]); })), va = ra.slice(); if (f().area(ra.map(function (wa) { return Y(wa[0], wa[1]); })) < 0) va.reverse(); void ua; va.forEach(function (wa, xa) { $.v[sa + xa][1] = qa === null ? 0.2 : ga(wa[0]) - qa; }); return ta; }
-_.abrir($);
-var ia = ba === 0 ? [ha(1.6, 1, 0), ha(0.75, 0.45, 0.2), ha(0.2, 0.1, 0.75), ha(0, 0, 1.6), ha(0.1, 0, null)] : ba === 1 ? [ha(1.2, 0.7, 0), ha(0, 0, 1.2), ha(0.1, 0, null)] : [ha(0, 0, 0), ha(0, 0, null)];
-aa.regiao(ia[0], [], true); aa.volta(ia); aa.regiao(ia[ia.length - 1], [], false); _.fechar($);
-function ja(oa, pa) {
-var qa = $.v.length, ra = oa.slice(), sa = oa.map(function (Ca) { return Y(Ca[0], Ca[1]); }); if (f().area(sa) < 0) ra.reverse(); _.abrir($);
-function ta(Ca, Da) { ra.forEach(function (Ea, Fa) { $.v[Ca.i + Fa][1] = ga(Ea[0]) + Da; }); return Ca; }
-var ua = ta(aa.anel(sa, 0, -0.06), 0.45), va = ta(aa.anel(sa, 0), -0.3), wa = [], xa = []; aa.faixa(ua, va);
-if (pa) { var ya = pa.slice(), za = pa.map(function (Ca) { return Y(Ca[0], Ca[1]); }); if (f().area(za) < 0) ya.reverse(); ra = ya; var Aa = ta(aa.anel(za, 0), 0.45), Ba = ta(aa.anel(za, 0), -0.3); aa.faixa(Aa, Ba, true); wa.push(Aa); xa.push(Ba); }
-aa.regiao(ua, wa, true); aa.regiao(va, xa, false); _.fechar($); void qa;
+function L($, aa, ba) {
+var ca = e(), da = ba.modulo, ea = f().Obra(da), fa = $.nivel || 0, ga = A.u / 2, ha = A.v / 2 - 0.1, ia = $.esquema, ja = fa === 0 ? 2 : 1;
+function ka(sa) { return 9.6 + 2.3 * sa / ga; }
+function la(sa, ta, ua) { var va = fa === 2 ? v(2 * (ga - sa), 2 * (ha - ta)) : u(v(2 * (ga - sa), 2 * (ha - ta)), 0, 0.7, ja), wa = da.v.length, xa = J(ea, va, aa, 0); var ya = f().virado(va.map(function (Aa) { return aa(Aa[0], Aa[1]); })), za = va.slice(); if (f().area(va.map(function (Aa) { return aa(Aa[0], Aa[1]); })) < 0) za.reverse(); void ya; za.forEach(function (Aa, Ba) { da.v[wa + Ba][1] = ua === null ? 0.2 : ka(Aa[0]) - ua; }); return xa; }
+ca.abrir(da);
+var ma = fa === 0 ? [la(1.6, 1, 0), la(0.75, 0.45, 0.2), la(0.2, 0.1, 0.75), la(0, 0, 1.6), la(0.1, 0, null)] : fa === 1 ? [la(1.2, 0.7, 0), la(0, 0, 1.2), la(0.1, 0, null)] : [la(0, 0, 0), la(0, 0, null)];
+ea.regiao(ma[0], [], true); ea.volta(ma); ea.regiao(ma[ma.length - 1], [], false); ca.fechar(da);
+function na(sa, ta) {
+var ua = da.v.length, va = sa.slice(), wa = sa.map(function (Ga) { return aa(Ga[0], Ga[1]); }); if (f().area(wa) < 0) va.reverse(); ca.abrir(da);
+function xa(Ga, Ha) { va.forEach(function (Ia, Ja) { da.v[Ga.i + Ja][1] = ka(Ia[0]) + Ha; }); return Ga; }
+var ya = xa(ea.anel(wa, 0, -0.06), 0.45), za = xa(ea.anel(wa, 0), -0.3), Aa = [], Ba = []; ea.faixa(ya, za);
+if (ta) { var Ca = ta.slice(), Da = ta.map(function (Ga) { return aa(Ga[0], Ga[1]); }); if (f().area(Da) < 0) Ca.reverse(); va = Ca; var Ea = xa(ea.anel(Da, 0), 0.45), Fa = xa(ea.anel(Da, 0), -0.3); ea.faixa(Ea, Fa, true); Aa.push(Ea); Ba.push(Fa); }
+ea.regiao(ya, Aa, true); ea.regiao(za, Ba, false); ca.fechar(da); void ua;
 }
-function ka(oa, pa) { return oa.map(function (qa) { return [qa[0] + pa, qa[1]]; }); }
-if (ba < 2) {
-var la = ba === 0 ? q(r(2, 8.6), 0, 0.95, 2) : r(2, 8.6);
-if (ea === 1 || ea === 4) ja(ka(la, 13.3)); else if (ea === 2 || ea === 3) { ja(ka(la, 13.3)); ja(ka(la, -13.3)); }
-else if (ea === 5) {
-ja(ka(r(3.5, 0.7), 14.3)); var ma = ba === 0 ? 12 : 8, na = function (oa, pa) { return f().circulo(1, ma).map(function (qa) { return [qa[0] * oa - 12.2, qa[1] * pa]; }); }; ja(na(1.95, 1.3), na(1.45, 0.8));
+function oa(sa, ta) { return sa.map(function (ua) { return [ua[0] + ta, ua[1]]; }); }
+if (fa < 2) {
+var pa = fa === 0 ? u(v(2, 8.6), 0, 0.95, 2) : v(2, 8.6);
+if (ia === 1 || ia === 4) na(oa(pa, 13.3)); else if (ia === 2 || ia === 3) { na(oa(pa, 13.3)); na(oa(pa, -13.3)); }
+else if (ia === 5) {
+na(oa(v(3.5, 0.7), 14.3)); var qa = fa === 0 ? 12 : 8, ra = function (sa, ta) { return f().circulo(1, qa).map(function (ua) { return [ua[0] * sa - 12.2, ua[1] * ta]; }); }; na(ra(1.95, 1.3), ra(1.45, 0.8));
 }
 }
-I(X, Y, Z, ba, ea === 3 || ea === 5 ? [[4.4, 6.6, -29], [-4.4, 6.6, -29]] : [[5.4, 10.6, -23.4], [-5.6, 10.6, -23.4]]);
+M($, aa, ba, fa, ia === 3 || ia === 5 ? [[4.4, 6.6, -29], [-4.4, 6.6, -29]] : [[5.4, 10.6, -23.4], [-5.6, 10.6, -23.4]]);
 }
-function I(X, Y, Z, _, $, aa) {
-if (_ === 2) return; var ba = f(), ca = e();
-function da(ea, fa, ga, ha, ia, ja, ka) { ba.caixinha(ea, ba.virado(r(ha, ia).map(function (la) { return Y(la[0] + fa, la[1] + ga); })), ja, ka); }
-if (!aa) { da(Z.modulo, 0, 0, 44.4, X.flange, -1.9, 0); da(Z.corpo, 0, 0, 39, 21, -14.7, -1.9); }
-if (_ === 0) $.forEach(function (ea) { da(Z.corpo, ea[0], 0, ea[1], 17, ea[2], -14.7); var fa = Y(ea[0], 0), ga = ea[2] - 1.7; ca.torno(Z.metal, [[0, 2.6], [1.5, 2.6], [1.7, 2.2]], 8, { eixo: [0, -1, 0], c: [fa[0], ga + 1.7, fa[1]] }); });
+function M($, aa, ba, ca, da, ea) {
+if (ca === 2) return; var fa = f(), ga = e();
+function ha(ia, ja, ka, la, ma, na, oa) { fa.caixinha(ia, fa.virado(v(la, ma).map(function (pa) { return aa(pa[0] + ja, pa[1] + ka); })), na, oa); }
+if (!ea) { ha(ba.modulo, 0, 0, 44.4, $.flange, -1.9, 0); ha(ba.corpo, 0, 0, 39, 21, -14.7, -1.9); }
+if (ca === 0) da.forEach(function (ia) { ha(ba.corpo, ia[0], 0, ia[1], 17, ia[2], -14.7); var ja = aa(ia[0], 0), ka = ia[2] - 1.7; ga.torno(ba.metal, [[0, 2.6], [1.5, 2.6], [1.7, 2.2]], 8, { eixo: [0, -1, 0], c: [ja[0], ka + 1.7, ja[1]] }); });
 }
-function J(X, Y) {
-var Z = e(), _ = X.nivel || 0, $ = Y.suporte, aa = f().Obra($), ba = f(), ca = X.L - 10, da = X.W - 11, ea = _ === 0 ? 3 : 1; if (_ === 2) return;
-function fa(na) { return na.map(function (oa) { return X.deitada ? [oa[1], -oa[0]] : [oa[0], -oa[1]]; }); }
-function ga(na, oa, pa) { return na.map(function (qa) { return [qa[0] + oa, qa[1] + pa]; }); }
-var ha = X.quadrada ? [-z / 2, z / 2] : [0], ia = [], ja = [], ka = [];
-Z.abrir($);
-ha.forEach(function (na) { ka.push(ga(r(44.6, 68.4), na, 0)); [-1, 1].forEach(function (oa) { ka.push(ga(q(r(10, 4), 0, 1.9, _ === 0 ? 2 : 1), na, oa * 41.75)); }); });
-var la = aa.anel(fa(q(r(da, ca), 0, 8, ea)), -0.2), ma = aa.anel(fa(q(r(da, ca), 0, 8, ea)), -2); aa.faixa(la, ma);
-ka.forEach(function (na) { var oa = aa.anel(fa(na), -0.2), pa = aa.anel(fa(na), -2); aa.faixa(oa, pa, true); ia.push(oa); ja.push(pa); });
-aa.regiao(la, ia, true); aa.regiao(ma, ja, false); Z.fechar($);
-ha.forEach(function (na) {
-Z.abrir($); var oa = aa.anel(fa(ga(r(47, 70.8), na, 0)), -2), pa = aa.anel(fa(ga(r(47, 70.8), na, 0)), -22), qa = aa.anel(fa(ga(r(44.6, 68.4), na, 0)), -2), ra = aa.anel(fa(ga(r(44.6, 68.4), na, 0)), -22);
-aa.faixa(oa, pa); aa.faixa(qa, ra, true); aa.regiao(oa, [qa], true); aa.regiao(pa, [ra], false); Z.fechar($);
-if (_ === 0) [-1, 1].forEach(function (sa) { var ta = fa([[na, sa * 41.75]])[0]; Z.torno(Y.parafuso, [[-16, 1.6], [-2, 1.75], [-0.3, 3.6], [0.6, 3.4], [1.2, 2]], 10, { eixo: [0, 1, 0], c: [ta[0], 0, ta[1]] }); });
+function N($, aa) {
+var ba = e(), ca = $.nivel || 0, da = aa.suporte, ea = f().Obra(da), fa = f(), ga = $.L - 10, ha = $.W - 11, ia = ca === 0 ? 3 : 1; if (ca === 2) return;
+function ja(ra) { return ra.map(function (sa) { return $.deitada ? [sa[1], -sa[0]] : [sa[0], -sa[1]]; }); }
+function ka(ra, sa, ta) { return ra.map(function (ua) { return [ua[0] + sa, ua[1] + ta]; }); }
+var la = $.quadrada ? [-D / 2, D / 2] : [0], ma = [], na = [], oa = [];
+ba.abrir(da);
+la.forEach(function (ra) { oa.push(ka(v(44.6, 68.4), ra, 0)); [-1, 1].forEach(function (sa) { oa.push(ka(u(v(10, 4), 0, 1.9, ca === 0 ? 2 : 1), ra, sa * 41.75)); }); });
+var pa = ea.anel(ja(u(v(ha, ga), 0, 8, ia)), -0.2), qa = ea.anel(ja(u(v(ha, ga), 0, 8, ia)), -2); ea.faixa(pa, qa);
+oa.forEach(function (ra) { var sa = ea.anel(ja(ra), -0.2), ta = ea.anel(ja(ra), -2); ea.faixa(sa, ta, true); ma.push(sa); na.push(ta); });
+ea.regiao(pa, ma, true); ea.regiao(qa, na, false); ba.fechar(da);
+la.forEach(function (ra) {
+ba.abrir(da); var sa = ea.anel(ja(ka(v(47, 70.8), ra, 0)), -2), ta = ea.anel(ja(ka(v(47, 70.8), ra, 0)), -22), ua = ea.anel(ja(ka(v(44.6, 68.4), ra, 0)), -2), va = ea.anel(ja(ka(v(44.6, 68.4), ra, 0)), -22);
+ea.faixa(sa, ta); ea.faixa(ua, va, true); ea.regiao(sa, [ua], true); ea.regiao(ta, [va], false); ba.fechar(da);
+if (ca === 0) [-1, 1].forEach(function (wa) { var xa = ja([[ra, wa * 41.75]])[0]; ba.torno(aa.parafuso, [[-16, 1.6], [-2, 1.75], [-0.3, 3.6], [0.6, 3.4], [1.2, 2]], 10, { eixo: [0, 1, 0], c: [xa[0], 0, xa[1]] }); });
 });
-void ba;
+void fa;
 }
-function K(X, Y) {
-var Z = e(), _ = X.nivel || 0, $ = Y.caixa, aa = f().Obra($), ba = _ === 0 ? 3 : 1, ca = 2, da = -2, ea = -X.prof; if (_ === 2) return;
-function fa(la) { return q(r(X.cl, X.ca), la, Math.max(0.5, 5 - la), ba); }
-Z.abrir($); var ga = aa.anel(fa(0), da), ha = aa.anel(fa(0), ea + 1.5), ia = aa.anel(fa(1.5), ea), ja = aa.anel(fa(ca), da), ka = aa.anel(fa(ca), ea + ca, 0.1);
-aa.faixa(ga, ha); aa.faixa(ha, ia); aa.regiao(ia, [], false); aa.regiao(ga, [ja], true); aa.faixa(ja, ka, true); aa.regiao(ka, [], true); Z.fechar($);
-if (_ === 0) Z.torno($, [[-0.8, 11.5], [0.6, 11.5], [0.6, 13.3], [-0.8, 13.3]], 20, { volta: true, eixo: [0, -1, 0], c: [0, ea, 0] });
+function O($, aa) {
+var ba = e(), ca = $.nivel || 0, da = aa.caixa, ea = f().Obra(da), fa = ca === 0 ? 3 : 1, ga = 2, ha = -2, ia = -$.prof; if (ca === 2) return;
+function ja(pa) { return u(v($.cl, $.ca), pa, Math.max(0.5, 5 - pa), fa); }
+ba.abrir(da); var ka = ea.anel(ja(0), ha), la = ea.anel(ja(0), ia + 1.5), ma = ea.anel(ja(1.5), ia), na = ea.anel(ja(ga), ha), oa = ea.anel(ja(ga), ia + ga, 0.1);
+ea.faixa(ka, la); ea.faixa(la, ma); ea.regiao(ma, [], false); ea.regiao(ka, [na], true); ea.faixa(na, oa, true); ea.regiao(oa, [], true); ba.fechar(da);
+if (ca === 0) ba.torno(da, [[-0.8, 11.5], [0.6, 11.5], [0.6, 13.3], [-0.8, 13.3]], 20, { volta: true, eixo: [0, -1, 0], c: [0, ia, 0] });
 }
-function L(X, Y) {
-var Z = [], _ = [], $, aa = X > 3, ba = !!Y && X > 1 && !aa;
-if (!aa) { for ($ = 0; $ < X; $++) Z.push(ba ? [($ - (X - 1) / 2) * x, 0] : [0, ((X - 1) / 2 - $) * x]); _.push({ s0: -y / 2, s1: y / 2, t0: -(X * x) / 2 - 0.1, t1: X * x / 2 + 0.1, b0: 4.1, b1: 4.1 }); }
-else [[Math.ceil(X / 2), -z / 2], [Math.floor(X / 2), z / 2]].forEach(function (ca, da) {
-for ($ = 0; $ < ca[0]; $++) Z.push([ca[1], ((ca[0] - 1) / 2 - $) * x]);
-_.push({ s0: ca[1] - y / 2, s1: ca[1] + y / 2, t0: -ca[0] * x / 2 - 0.1, t1: ca[0] * x / 2 + 0.1, b0: da ? 0.6 : 4.1, b1: da ? 4.1 : 0.6 });
+function P($, aa) {
+var ba = [], ca = [], da, ea = $ > 3, fa = !!aa && $ > 1 && !ea;
+if (!ea) { for (da = 0; da < $; da++) ba.push(fa ? [(da - ($ - 1) / 2) * B, 0] : [0, (($ - 1) / 2 - da) * B]); ca.push({ s0: -C / 2, s1: C / 2, t0: -($ * B) / 2 - 0.1, t1: $ * B / 2 + 0.1, b0: 4.1, b1: 4.1 }); }
+else [[Math.ceil($ / 2), -D / 2], [Math.floor($ / 2), D / 2]].forEach(function (ga, ha) {
+for (da = 0; da < ga[0]; da++) ba.push([ga[1], ((ga[0] - 1) / 2 - da) * B]);
+ca.push({ s0: ga[1] - C / 2, s1: ga[1] + C / 2, t0: -ga[0] * B / 2 - 0.1, t1: ga[0] * B / 2 + 0.1, b0: ha ? 0.6 : 4.1, b1: ha ? 4.1 : 0.6 });
 });
-return { postos: Z, janelas: _, vertical: ba, deitada: ba, quadrada: aa };
+return { postos: ba, janelas: ca, vertical: fa, deitada: fa, quadrada: ea };
 }
-function M(X) {
-var Y = e(), Z = L(X.n, X.pl > X.pa), _ = {}, $ = X.nivel || 0; ["modulo", "corpo", "latao", "escuro", "metal", "suporte", "parafuso", "caixa"].forEach(function (da) { _[da] = Y.Bruta(); _[da].luz = true; });
-var aa = Z.deitada ? X.pa : X.pl, ba = Z.deitada ? X.pl : X.pa, ca = { L: ba, W: aa, deitada: Z.deitada, quadrada: Z.quadrada, janelas: Z.janelas, nivel: $, cl: X.cl, ca: X.ca, prof: X.prof };
-if (!X.semPlaca) { _.placa = v(ca); J(ca, _); K(ca, _); }
-Z.postos.forEach(function (da, ea) {
-function fa(ha, ia) { return Z.vertical ? [da[0] - ia, -(da[1] + ha)] : [da[0] + ha, -(da[1] + ia)]; }
-var ga = { nivel: $, vertical: Z.vertical, flange: X.n === 1 ? 23.6 : 22.3, furo: X.furo, esquema: Array.isArray(X.esquema) ? X.esquema[ea] : X.esquema }; if (X.tipo === "tecla") H(ga, fa, _); else G(ga, fa, _);
+function Q($) {
+var aa = e(), ba = P($.n, $.pl > $.pa), ca = {}, da = $.nivel || 0; ["modulo", "corpo", "latao", "escuro", "metal", "suporte", "parafuso", "caixa"].forEach(function (ha) { ca[ha] = aa.Bruta(); ca[ha].luz = true; });
+var ea = ba.deitada ? $.pa : $.pl, fa = ba.deitada ? $.pl : $.pa, ga = { L: fa, W: ea, deitada: ba.deitada, quadrada: ba.quadrada, janelas: ba.janelas, nivel: da, cl: $.cl, ca: $.ca, prof: $.prof };
+if (!$.semPlaca) { ca.placa = z(ga); N(ga, ca); O(ga, ca); }
+ba.postos.forEach(function (ha, ia) {
+function ja(la, ma) { return ba.vertical ? [ha[0] - ma, -(ha[1] + la)] : [ha[0] + la, -(ha[1] + ma)]; }
+var ka = { nivel: da, vertical: ba.vertical, flange: $.n === 1 ? 23.6 : 22.3, furo: $.furo, esquema: Array.isArray($.esquema) ? $.esquema[ia] : $.esquema }; if ($.tipo === "tecla") L(ka, ja, ca); else K(ka, ja, ca);
 });
-Object.keys(_).forEach(function (da) { p(_[da], X.yc); });
-return _;
+Object.keys(ca).forEach(function (ha) { t(ca[ha], $.yc); });
+return ca;
 }
-var N = [["placa", "placa", "Espelho (placa)", "@"], ["modulo", "modulo", "Módulos", "@"], ["corpo", "corpo", "Corpo dos módulos, atrás da placa", "Plástico branco"],
+var R = [["placa", "placa", "Espelho (placa)", "@"], ["modulo", "modulo", "Módulos", "@"], ["corpo", "corpo", "Corpo dos módulos, atrás da placa", "Plástico branco"],
 ["suporte", "sup", "Suporte", "Plástico branco"], ["latao", "contato", "Contatos de latão", "latão borne"], ["escuro", "fundo", "Fundo dos furos", "borracha preta"],
 ["metal", "borne", "Parafusos dos bornes", "aço galvanizado estampado"], ["parafuso", "pf", "Parafusos do suporte", "aço zincado bicromatizado"], ["caixa", "cx", "Caixa de embutir", "pvc amarelo caixa"]];
-function O(X, Y) {
-var Z = Math.round(X.n), _ = Math.round(X.esq || 1);
-if (!(Z >= 1 && Z <= 6)) throw new Error("de 1 a 6 módulos (veio " + X.n + ")");
-["pl", "pa", "cl", "ca", "prof"].forEach(function ($) { if (!(X[$] > 0.02)) throw new Error("cota " + $ + " fora do esperado (" + X[$] + " m)"); });
-if (!X.t && !(X.furo > 2 && X.furo < 8)) throw new Error("furo da tomada fora do esperado (" + X.furo + " mm)");
-return [M({ n: Z, tipo: X.t ? "tecla" : "tomada", furo: X.furo, esquema: _ === 4 ? [2, 1, 1, 1, 1, 1] : _, pl: X.pl * 1000, pa: X.pa * 1000, cl: X.cl * 1000, ca: X.ca * 1000, prof: X.prof * 1000, nivel: Y }), N];
+function S($, aa) {
+var ba = Math.round($.n), ca = Math.round($.esq || 1);
+if (!(ba >= 1 && ba <= 6)) throw new Error("de 1 a 6 módulos (veio " + $.n + ")");
+["pl", "pa", "cl", "ca", "prof"].forEach(function (da) { if (!($[da] > 0.02)) throw new Error("cota " + da + " fora do esperado (" + $[da] + " m)"); });
+if (!$.t && !($.furo > 2 && $.furo < 8)) throw new Error("furo da tomada fora do esperado (" + $.furo + " mm)");
+return [Q({ n: ba, tipo: $.t ? "tecla" : "tomada", furo: $.furo, esquema: ca === 4 ? [2, 1, 1, 1, 1, 1] : ca, pl: $.pl * 1000, pa: $.pa * 1000, cl: $.cl * 1000, ca: $.ca * 1000, prof: $.prof * 1000, nivel: aa }), R];
 }
-var P = { ele_ponto: O }, Q = { ele_ponto: 10500 };
-var R = {}, S = [];
-function T(X) { var Y = P[X] || null; if (!Y) o().forEach(function (Z) { Y = Y || Z.GERADORES[X] || null; }); return Y; }
-function U(X, Y, Z) {
-var _ = T(X), $ = Math.max(0, Math.min(2, (Z && Z.nivel) || 0)), aa = [], ba = e();
-if (!_) return { ok: false, erros: ["gerador de forma \"" + X + "\" não existe"], partes: [] };
-if (!ba) return { ok: false, erros: ["o núcleo da malha (js/hidpecafoto.js) não carregou"], partes: [] };
-var ca = o().reduce(function (ia, ja) { return ia || (ja.TEXTOS && ja.TEXTOS[X]); }, null) || {};
-Object.keys(Y || {}).forEach(function (ia) { if (ca[ia]) { if (typeof Y[ia] !== "string") aa.push("parâmetro " + ia + " não é texto"); } else if (typeof Y[ia] !== "number" || !isFinite(Y[ia])) aa.push("parâmetro " + ia + " não é número"); });
-if (aa.length) return { ok: false, erros: aa, partes: [] };
-var da = X + "|" + $ + "|" + Object.keys(Y).sort().map(function (ia) { return ia + "=" + JSON.stringify(Y[ia]); }).join(";"); if (R[da]) return R[da];
-var ea, fa = [];
-try { ea = _(Y, $); } catch (ia) { return { ok: false, erros: ["gerador \"" + X + "\": " + ia.message], partes: [] }; }
-ea[1].forEach(function (ia) {
-var ja = ea[0][ia[0]]; if (!ja || !ja.f.length) return;
-var ka = ba.vincar(ja, 34), la = ka.pos.map(function (sa) { return Math.round(sa * 1e6) / 1e6; }), ma = 0, na, oa = ka.idx;
-for (na = 0; na + 2 < oa.length; na += 3) { var pa = oa[na] * 3, qa = oa[na + 1] * 3, ra = oa[na + 2] * 3; ma += la[pa] * (la[qa + 1] * la[ra + 2] - la[qa + 2] * la[ra + 1]) - la[pa + 1] * (la[qa] * la[ra + 2] - la[qa + 2] * la[ra]) + la[pa + 2] * (la[qa] * la[ra + 1] - la[qa + 1] * la[ra]); }
-if (la.some(function (sa) { return !isFinite(sa); })) { aa.push("parte " + ia[1] + ": vértice não finito"); return; }
-fa.push({ id: ia[1], nome: ia[2], material: ia[3], acessorio: false, v: la, f: oa, volume: ia[4] === "plana" ? 0 : ma / 6, luz: ka.luz, plana: ia[4] === "plana" });
-if (ia[4] === "vidro") { fa[fa.length - 1].semSombra = true; fa[fa.length - 1].vidro = true; }
+var T = { ele_ponto: S }, U = { ele_ponto: 10500 };
+var V = {}, W = [];
+function X($) { var aa = T[$] || null; if (!aa) r().forEach(function (ba) { aa = aa || ba.GERADORES[$] || null; }); return aa; }
+function Y($, aa, ba) {
+var ca = X($), da = Math.max(0, Math.min(2, (ba && ba.nivel) || 0)), ea = [], fa = e();
+if (!ca) return { ok: false, erros: ["gerador de forma \"" + $ + "\" não existe"], partes: [] };
+if (!fa) return { ok: false, erros: ["o núcleo da malha (js/hidpecafoto.js) não carregou"], partes: [] };
+var ga = r().reduce(function (ma, na) { return ma || (na.TEXTOS && na.TEXTOS[$]); }, null) || {};
+Object.keys(aa || {}).forEach(function (ma) { if (ga[ma]) { if (typeof aa[ma] !== "string") ea.push("parâmetro " + ma + " não é texto"); } else if (typeof aa[ma] !== "number" || !isFinite(aa[ma])) ea.push("parâmetro " + ma + " não é número"); });
+if (ea.length) return { ok: false, erros: ea, partes: [] };
+var ha = $ + "|" + da + "|" + Object.keys(aa).sort().map(function (ma) { return ma + "=" + JSON.stringify(aa[ma]); }).join(";"); if (V[ha]) return V[ha];
+var ia, ja = [];
+try { ia = ca(aa, da); } catch (ma) { return { ok: false, erros: ["gerador \"" + $ + "\": " + ma.message], partes: [] }; }
+ia[1].forEach(function (ma) {
+var na = ia[0][ma[0]]; if (!na || !na.f.length) return;
+var oa = fa.vincar(na, 34), pa = oa.pos.map(function (wa) { return Math.round(wa * 1e6) / 1e6; }), qa = 0, ra, sa = oa.idx;
+for (ra = 0; ra + 2 < sa.length; ra += 3) { var ta = sa[ra] * 3, ua = sa[ra + 1] * 3, va = sa[ra + 2] * 3; qa += pa[ta] * (pa[ua + 1] * pa[va + 2] - pa[ua + 2] * pa[va + 1]) - pa[ta + 1] * (pa[ua] * pa[va + 2] - pa[ua + 2] * pa[va]) + pa[ta + 2] * (pa[ua] * pa[va + 1] - pa[ua + 1] * pa[va]); }
+if (pa.some(function (wa) { return !isFinite(wa); })) { ea.push("parte " + ma[1] + ": vértice não finito"); return; }
+ja.push({ id: ma[1], nome: ma[2], material: ma[3], acessorio: false, v: pa, f: sa, volume: ma[4] === "plana" ? 0 : qa / 6, luz: oa.luz, plana: ma[4] === "plana" });
+if (ma[4] === "vidro") { ja[ja.length - 1].semSombra = true; ja[ja.length - 1].vidro = true; }
 });
-if (aa.length) return { ok: false, erros: aa, partes: [] };
-ba.sombrear($, fa.filter(function (ia) { return !ia.plana; }), "");
-var ga = o().reduce(function (ia, ja) { var ka = ja.SOMBRA && ja.SOMBRA[X]; return ia || (typeof ka === "function" ? ka(Y) : ka) || 0; }, 0);
-var ha = o().some(function (ia) { return !!(ia.TOM_A_PARTE && ia.GERADORES[X]); });
-if (ga) fa.forEach(function (ia) { if (!ia.plana && ia.esc) ia.esc = ia.esc.map(function (ja, ka) { var la = (ia.luz && ia.luz[ka]) || 0; if (la && !ha) return ja; return Math.round((1 - (1 - (1 - (1 - ja) / (1 + la)) * ga) * (1 + la)) * 1000) / 1000; }); });
-fa.forEach(function (ia) { if ((ia.plana || ia.vidro) && ia.luz && ia.luz.some(function (ja) { return ja < 0; })) ia.esc = ia.luz.map(function (ja) { return ja < 0 ? -ja : 0; }); });
-ea = { ok: true, erros: [], partes: fa };
-R[da] = ea; S.push(da); if (S.length > 120) delete R[S.shift()];
-return ea;
+if (ea.length) return { ok: false, erros: ea, partes: [] };
+fa.sombrear(da, ja.filter(function (ma) { return !ma.plana; }), "");
+var ka = r().reduce(function (ma, na) { var oa = na.SOMBRA && na.SOMBRA[$]; return ma || (typeof oa === "function" ? oa(aa) : oa) || 0; }, 0);
+var la = r().some(function (ma) { return !!(ma.TOM_A_PARTE && ma.GERADORES[$]); });
+if (ka) ja.forEach(function (ma) { if (!ma.plana && ma.esc) ma.esc = ma.esc.map(function (na, oa) { var pa = (ma.luz && ma.luz[oa]) || 0; if (pa && !la) return na; return Math.round((1 - (1 - (1 - (1 - na) / (1 + pa)) * ka) * (1 + pa)) * 1000) / 1000; }); });
+ja.forEach(function (ma) { if ((ma.plana || ma.vidro) && ma.luz && ma.luz.some(function (na) { return na < 0; })) ma.esc = ma.luz.map(function (na) { return na < 0 ? -na : 0; }); });
+ia = { ok: true, erros: [], partes: ja };
+V[ha] = ia; W.push(ha); if (W.length > 120) delete V[W.shift()];
+return ia;
 }
-function V(X, Y, Z, _) {
-var $ = [], aa, ba = Math.max(0, Math.min(2, (_ && _.base) || 0)), ca = (_ && _.x) || 0, da = (_ && _.y) || 0, ea = (_ && _.z) || 0;
-for (aa = ba; aa <= 2; aa++) { var fa = U(Y, Z, { nivel: aa }); if (!fa.ok) throw new Error(fa.erros.join(" ")); $.push(fa.partes); }
-while ($.length < 3) $.push($[$.length - 1]);
-$[0].forEach(function (ga) {
-function ha(ia) { var ja = ia.filter(function (ka) { return ka.id === ga.id; })[0]; return ja ? { v: ja.v, f: ja.f, esc: ja.esc } : { v: [], f: [] }; }
-X._add(ga.material === "@" && _ && _.mat ? _.mat : ga.material, ga.v, ga.f, { aberta: true, volume: ga.volume, esc: ga.esc, x: ca, y: da, z: ea, lod: [ha($[1]), _ && _.escondida ? { v: [], f: [] } : ha($[2])] });
+function Z($, aa, ba, ca) {
+var da = [], ea, fa = Math.max(0, Math.min(2, (ca && ca.base) || 0)), ga = (ca && ca.x) || 0, ha = (ca && ca.y) || 0, ia = (ca && ca.z) || 0;
+for (ea = fa; ea <= 2; ea++) { var ja = Y(aa, ba, { nivel: ea }); if (!ja.ok) throw new Error(ja.erros.join(" ")); da.push(ja.partes); }
+while (da.length < 3) da.push(da[da.length - 1]);
+da[0].forEach(function (ka) {
+function la(ma) { var na = ma.filter(function (oa) { return oa.id === ka.id; })[0]; return na ? { v: na.v, f: na.f, esc: na.esc } : { v: [], f: [] }; }
+$._add(ka.material === "@" && ca && ca.mat ? ca.mat : ka.material, ka.v, ka.f, { aberta: true, volume: ka.volume, esc: ka.esc, x: ga, y: ha, z: ia, lod: [la(da[1]), ca && ca.escondida ? { v: [], f: [] } : la(da[2])] });
 });
 }
-var W = { VERSAO: 1, gerar: U, naCena: V, existe: function (X) { return !!T(X); }, nomes: function () { return o().reduce(function (X, Y) { return X.concat(Object.keys(Y.GERADORES)); }, Object.keys(P)); }, NIVEIS: 3, ORCAMENTO: Q, orcamento: function (X) { return o().reduce(function (Y, Z) { return Y || Z.ORCAMENTO[X] || 0; }, Q[X] || 0); }, conjunto: M, placa: v, alturaPlaca: u, suporte: J, arranjo: L, naParede: p, poli: q, ret: r, MODULO: w, PASSO: x, JANELA_U: y, ENTRE: z, FUROS: D, HEXA: B, REBAIXO: A };
-a.EleFoto = W;
-if (typeof module !== "undefined" && module.exports) module.exports = W;
+var _ = { VERSAO: 1, gerar: Y, naCena: Z, existe: function ($) { return !!X($); }, nomes: function () { return r().reduce(function ($, aa) { return $.concat(Object.keys(aa.GERADORES)); }, Object.keys(T)); }, NIVEIS: 3, ORCAMENTO: U, orcamento: function ($) { return r().reduce(function (aa, ba) { return aa || ba.ORCAMENTO[$] || 0; }, U[$] || 0); }, conjunto: Q, placa: z, alturaPlaca: y, suporte: N, arranjo: P, naParede: t, poli: u, ret: v, MODULO: A, PASSO: B, JANELA_U: C, ENTRE: D, FUROS: H, HEXA: F, REBAIXO: E };
+a.EleFoto = _;
+if (typeof module !== "undefined" && module.exports) module.exports = _;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,4 +1,4 @@
-/*RA:e8512b1b96e705b3755ff7dd63808765:980098a1e9ed6552ea49ec9da9203ad9*/
+/*RA:db2e4f863702e888befd46f02d0d2461:40921aeacf39e68622aac930321ac55c*/
 (function (a) {
 "use strict";
 function b(ld, md) {
@@ -2510,11 +2510,13 @@ if (!c) throw new Error("hidfamilias: js/hidcatalogo.js não carregou");
 qc = [];
 bd = U.map($c);
 var ld = b("HidPressao", "hidpressao.js");
-try { if (ld && ld.familias) ld.familias().forEach(function (od) { bd.push(JSON.parse(JSON.stringify(od))); }); } catch (od) {}
+try { if (ld && ld.familias) ld.familias().forEach(function (pd) { bd.push(JSON.parse(JSON.stringify(pd))); }); } catch (pd) {}
 var md = b("HidHidrometro", "hidhidrometro.js");
-try { if (md && md.familia) bd.push(md.familia()); } catch (od) {}
+try { if (md && md.familia) bd.push(md.familia()); } catch (pd) {}
 var nd = b("HidMistFam", "hidmistfam.js");
-try { if (nd && nd.familia) bd.push(nd.familia()); } catch (od) {}
+try { if (nd && nd.familia) bd.push(nd.familia()); } catch (pd) {}
+var od = b("HidComplementos", "hidcomplementos.js");
+try { if (od && od.familias) od.familias().forEach(function (pd) { bd.push(pd); }); } catch (pd) {}
 return bd;
 }
 function dd(ld) { var md = cd(), nd; for (nd = 0; nd < md.length; nd++) if (md[nd].id === ld) return md[nd]; return null; }

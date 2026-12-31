@@ -1,4 +1,4 @@
-/*RA:35d0cd620fdc7a887176e8c7e8ae2d03:c238a1980b59861f166125e870fedb6e*/
+/*RA:32cdb291af6c6d1547bd787e0df3e467:d10e563ef52aea9c99c51c3d96ceb68d*/
 (function (a) {
 "use strict";
 function b(J, K) {
@@ -497,6 +497,7 @@ CATALOGO: j,
 lista: function () { return JSON.parse(JSON.stringify(s)); },
 ids: function () { return s.map(function (J) { return J.id; }); },
 ehLuz: function (J) { return !!t[f(J && J.Emissor)]; },
+somarEmissor: function (J, K) { if (t[J]) throw new Error("emissor \"" + J + "\" já existe"); t[J] = K; },
 emissores: G, luzes: H, pendenteDe: F, dirSpot: D,
 tipos: function (J) { for (var K = 0; K < s.length; K++) if (s[K].id === J) return JSON.parse(JSON.stringify(s[K].tipos)); return []; }
 };

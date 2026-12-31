@@ -1,4 +1,4 @@
-/*RA:14e595db6e2125fb403cc43a3bc02556:0f7dc9d50844f16bb1b7f64a75af7e01*/
+/*RA:100133b10f9666c621a6bd2a1fca4cca:6d2bf041a3eeeaba87e13d39e9d02608*/
 (function (a) {
 "use strict";
 var b = Math.PI, c = b * 2, d = b / 180;
@@ -64,7 +64,7 @@ if (ga === 2) { k(ha.corpo, [[qa, 0, 0], [qa, 0, ja - 0.4]]); k(ha.difusor, [[qa
 k(ha.corpo, (ga === 0 ? [[qa, 0.7, 0], [qa, 0, 0.7], [qa, 0, ja - 2.6], [qa, 0.7, ja - 0.8, 0.12], [qa, 2.6, ja, 0.05]] : [[qa, 0, 0], [qa, 0, ja - 2], [qa, 2, ja]]).concat([[qa, ma - 0.6, ja], [qa, ma, ja - 0.7, -0.12], [qa, ma + 0.2, ja - 1.7, -0.22]]));
 k(ha.difusor, [[qa, ma + 0.4, ja - 1.68], [qa, ma + 0.4, ja - 1.1], [qa, ma + 3, ja - 0.7]]);
 if (ga === 0) {
-var sa = -ia / 2 - 0.06, ta = ja * 0.5, ua = Math.min(10, ja * 0.42), va = ia / 2 + 0.06, wa = ka ? [[-30, 2.4], [-21.5, 2.4], [0, 4.4], [21.5, 2.4], [30, 2.4]] : [[-31, 2.4], [-24.5, 2.4], [-18, 2.4], [0, 4.4], [18, 2.4], [24.5, 2.4], [31, 2.4]];
+var sa = -ia / 2 - 0.06, ta = ja * 0.5, ua = Math.min(10, ja * 0.42), va = ia / 2 + 0.06, wa = ka ? [[-30, 2.4], [-21.5, 2.4], [0, 4.4], [21.5, 2.4], [30, 2.4]] : ia < 130 ? [[-31, 2.4], [-24, 2.4], [0, 4.4], [24, 2.4], [31, 2.4]] : [[-31, 2.4], [-24.5, 2.4], [-18, 2.4], [0, 4.4], [18, 2.4], [24.5, 2.4], [31, 2.4]];
 wa.forEach(function (Ea) { if (Math.abs(Ea[0]) + 4 < ia / 2 - 6) n(ha.escuro, o(Ea[0], ta, Ea[1], ua, 3), function (Fa, Ga) { return ka ? [va * Math.sin(Fa / va), -va * Math.cos(Fa / va), Ga] : [Fa, sa, Ga]; }); });
 }
 return [t(ha), A];
@@ -329,6 +329,7 @@ function ca() { return 0.35; }
 var da = { ele_plafon: B, ele_spot: F, ele_tartaruga: H, ele_bocal: K, ele_calha: M, ele_linear: P, ele_emergencia: R, ele_bloco_emerg: U, ele_refletor: W, ele_balizador: Y, ele_trilho: _, ele_spot_trilho: ba };
 var ea = {
 VERSAO: 1, GERADORES: da, MOLDURA: x, TOM_A_PARTE: true, pivoSpot: $,
+util: { fRet: h, fCirc: i, fOval: j, pele: k, caixinha: l, disco: m, chapado: n, pil: o, emZ: p, cano: q, novas: r, cada: s, noTeto: t, mede: u, marca: v, cruz: w, lente: D, aneis: E },
 ORCAMENTO: { ele_plafon: 2200, ele_spot: 3600, ele_tartaruga: 5200, ele_bocal: 3600, ele_calha: 5200, ele_linear: 900, ele_emergencia: 3400, ele_bloco_emerg: 4600, ele_refletor: 3000, ele_balizador: 2600, ele_trilho: 700, ele_spot_trilho: 3200 },
 SOMBRA: { ele_plafon: ca, ele_spot: function (fa) { return fa.rec === 1 ? 0.22 : 0.4; }, ele_bocal: ca, ele_linear: ca, ele_calha: function () { return 0.5; }, ele_emergencia: ca, ele_bloco_emerg: function () { return 0.7; }, ele_trilho: function () { return 0.5; }, ele_spot_trilho: function () { return 0.5; }, ele_refletor: function () { return 0.14; }, ele_tartaruga: function (fa) { return fa.mod === 1 ? 0.75 : 0.35; }, ele_balizador: function (fa) { return fa.mod === 0 ? 0.6 : 0.4; } }
 };
