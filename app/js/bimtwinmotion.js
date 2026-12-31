@@ -1,4 +1,4 @@
-/*RA:1ddeb92b15a221f676288358114fb781:62cc2802f8cd2dfb8c426abc239c03d2*/
+/*RA:b4999a9fc17cb1f4da0d69308a4ad85d:83737767ed9358e960d90f6ec1dc3bfd*/
 (function (a) {
 "use strict";
 var b = "http://127.0.0.1:8892";
@@ -80,7 +80,8 @@ function U(_, $) {
 var aa = _.uuid + ($ ? "|" + $ : "");
 if (R.has(aa)) return R.get(aa);
 var ba = _.clone();
-[ba.color, ba.emissive].forEach(function (da) { if (da && da.isColor) { da.r = Math.min(1, Math.max(0, da.r)); da.g = Math.min(1, Math.max(0, da.g)); da.b = Math.min(1, Math.max(0, da.b)); } });
+[ba.color, ba.emissive].forEach(function (da) { if (da && da.isColor) { var ea = !isFinite(da.r) || !isFinite(da.g) || !isFinite(da.b), fa = da === ba.color ? 0.8 : 0; if (ea) da.setRGB(fa, fa, fa); da.r = Math.min(1, Math.max(0, da.r)); da.g = Math.min(1, Math.max(0, da.g)); da.b = Math.min(1, Math.max(0, da.b)); } });
+if ("attenuationDistance" in ba && !isFinite(ba.attenuationDistance)) ba.attenuationDistance = 1e6;
 if (O && O.trocas && ba.color) { var ca = ba.color.getHexString(); if (O.trocas[ca]) ba.color.set("#" + O.trocas[ca]); }
 ba.name = s(ba, $); R.set(aa, ba); return ba;
 }

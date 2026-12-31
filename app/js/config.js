@@ -1,4 +1,4 @@
-/*RA:7b2c59578af393b90b498d7a2a24c134:45a07b7d24bd4c1e70a875cafc33f46c*/
+/*RA:2044425beda56b5929f63b08b5d6a4d0:c9d8a600420d85d44e5cb51942713676*/
 (function (a) {
 "use strict";
 var b = {
@@ -16,7 +16,7 @@ painelIA: false,
 licencaServer: "https://187-127-40-14.sslip.io",
 appWebUrl: "https://ra-engenharia.github.io/orcapro/app/",
 manifestoUrl: "https://raw.githubusercontent.com/RA-Engenharia/orcapro/main/download/latest.json",
-versao: "1.2.678",
+versao: "1.2.679",
 schemaVersao: 3,
 ofertaFim: "2026-07-11T23:59:59-03:00",
 planos: {
