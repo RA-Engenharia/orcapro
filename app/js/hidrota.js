@@ -222,8 +222,8 @@
   function ptSeg2(p, a, b) {
     var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 > 0 ? ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2 : 0;
     t = Math.max(0, Math.min(1, t));
-    var q = { x: a.x + dx * t, z: a.z + dz * t };
-    return { d: d2(p, q), t: t };
+    var ex = p.x - (a.x + dx * t), ez = p.z - (a.z + dz * t);
+    return { d: Math.sqrt(ex * ex + ez * ez), t: t };
   }
   function cruza2(a, b, c, d) {
     function o(p, q, r) { var v = (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x); return Math.abs(v) < EPS ? 0 : (v > 0 ? 1 : -1); }
@@ -275,18 +275,30 @@
     return { cx: x, cz: z, ux: c, uz: -s, hl: comp / 2, hw: larg / 2 };
   }
   function local(o, x, z) { var dx = x - o.cx, dz = z - o.cz; return { u: dx * o.ux + dz * o.uz, v: -dx * o.uz + dz * o.ux }; }
-  function dentro(o, x, z, inf) { var p = local(o, x, z); return Math.abs(p.u) <= o.hl + inf + EPS && Math.abs(p.v) <= o.hw + inf + EPS; }
+  /* ⚠ dentro e corta fazem a conta de `local` sem criar objeto (30/12/2026, o banheiro de 3 peças levava 13 min: 40% do tempo era `local`). A conta é a MESMA, na mesma ordem */
+  function dentro(o, x, z, inf) { var dx = x - o.cx, dz = z - o.cz; return Math.abs(dx * o.ux + dz * o.uz) <= o.hl + inf + EPS && Math.abs(-dx * o.uz + dz * o.ux) <= o.hw + inf + EPS; }
+  /* a caixa do retângulo inflado, com os eixos da planta: quem está fora dela não encosta nele (a sobra de 1 mm cobre o arredondamento) */
+  function caixaDe(ob, inf) {
+    var u = Math.abs(ob.ux), w = Math.abs(ob.uz), H = ob.hl + inf, V = ob.hw + inf, ex = H * u + V * w + FOLGA_LIMITE, ez = H * w + V * u + FOLGA_LIMITE;
+    return { ob: ob, x0: ob.cx - ex, x1: ob.cx + ex, z0: ob.cz - ez, z1: ob.cz + ez };
+  }
   /* o segmento a-b entra no retângulo (inflado) com comprimento positivo? (Liang–Barsky) */
   function corta(o, a, b, inf) {
-    var p = local(o, a.x, a.z), q = local(o, b.x, b.z), du = q.u - p.u, dv = q.v - p.v, H = o.hl + inf, W = o.hw + inf, t0 = 0, t1 = 1;
-    function clip(pp, qq) {
-      if (Math.abs(pp) < EPS) return qq >= -EPS;
-      var r = qq / pp;
-      if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-      else { if (r < t0) return false; if (r < t1) t1 = r; }
-      return true;
+    var ax = a.x - o.cx, az = a.z - o.cz, bx = b.x - o.cx, bz = b.z - o.cz, pu = ax * o.ux + az * o.uz, qu = bx * o.ux + bz * o.uz, H = o.hl + inf;
+    if ((pu > H + EPS && qu > H + EPS) || (pu < -H - EPS && qu < -H - EPS)) return false;
+    var pv = -ax * o.uz + az * o.ux, qv = -bx * o.uz + bz * o.ux, W = o.hw + inf;
+    if ((pv > W + EPS && qv > W + EPS) || (pv < -W - EPS && qv < -W - EPS)) return false;
+    var du = qu - pu, dv = qv - pv, t0 = 0, t1 = 1, r;
+    if (Math.abs(du) < EPS) { if (pu + H < -EPS || H - pu < -EPS) return false; }
+    else {
+      r = (du > 0 ? pu + H : H - pu) / -Math.abs(du); if (r > t1) return false; if (r > t0) t0 = r;
+      r = (du > 0 ? H - pu : pu + H) / Math.abs(du); if (r < t0) return false; if (r < t1) t1 = r;
     }
-    if (!clip(-du, p.u + H) || !clip(du, H - p.u) || !clip(-dv, p.v + W) || !clip(dv, W - p.v)) return false;
+    if (Math.abs(dv) < EPS) { if (pv + W < -EPS || W - pv < -EPS) return false; }
+    else {
+      r = (dv > 0 ? pv + W : W - pv) / -Math.abs(dv); if (r > t1) return false; if (r > t0) t0 = r;
+      r = (dv > 0 ? W - pv : pv + W) / Math.abs(dv); if (r < t0) return false; if (r < t1) t1 = r;
+    }
     return t1 - t0 > EPS;
   }
   function faixaCruza(y0, y1, b0, b1) { return y0 < b1 - EPS && y1 > b0 + EPS; }
@@ -750,6 +762,7 @@
     var P = W.P, cacheN = {}, r = o.r, obst = W.O.lista.filter(function (ob) { return faixaCruza(ob.tipo === "familia" && o.b0 === -INF ? ob.y0 + FAMILIA_RASA : ob.y0, ob.y1, o.b0, o.b1); });
     /* cinta (modo "cinta"): bloqueia só o tubo acima do DN-limite; até lá o tubo passa embutido */
     function proib(ob) { return ob.modo === "proibido" || (ob.modo === "cinta" && 2 * r * 1000 > num(ob.limiteMm, LIMITE_DN_CINTA_MM) + EPS); }   // hid:ok m → mm
+    var folgaR = r + P.folga, caixas = obst.filter(function (ob) { return !o.ignorar[ob.id]; }).map(function (ob) { var c = caixaDe(ob, Math.max(folgaR, 0)); c.proib = proib(ob); return c; });
     var paredes = obst.filter(function (ob) { return ob.tipo === "parede"; });
     var cantos = o.modo === "parede" ? paredesComCanto(W.O).filter(function (w) { return faixaCruza(w.y0, w.y1, o.b0, o.b1); }) : [];
     var verts = W.verticais.concat(o.sistema === "agua_fria" ? W.verticaisAQ : []).filter(function (v) { return !o.ignorar[v.ref] && faixaCruza(v.y0, v.y1, o.b0 - P.folga, o.b1 + P.folga); });
@@ -773,7 +786,7 @@
        virava livre ou bloqueado conforme o arredondamento da origem — a rota mudava com a obra deslocada */
     function livrePt(p, terminal, corredor, semTubo) {
       if (W.O.lotes && W.O.lotes.length && !W.O.lotes.some(function (L) { return dentroPoli2(p, L) && bordaPoli2(p, L) >= r + P.folga - FOLGA_LIMITE; })) return false;   // rota:lote
-      for (var i = 0; i < obst.length; i++) if (proib(obst[i]) && !o.ignorar[obst[i].id] && dentro(obst[i], p.x, p.z, r + P.folga)) return false;
+      for (var i = 0; i < caixas.length; i++) { var cx = caixas[i]; if (cx.proib && p.x >= cx.x0 && p.x <= cx.x1 && p.z >= cx.z0 && p.z <= cx.z1 && dentro(cx.ob, p.x, p.z, folgaR)) return false; }
       if (terminal) return true;
       if (o.modo === "parede" && !naParede(p.x, p.z) && !(o.raiz && d2(p, o.raiz) <= P.raioTerminal + EPS)) return false;
       /* no corredor de saída/chegada vale só a folga física; o afastamento que faltar vira aviso na conferência 3D */
@@ -892,11 +905,12 @@
     var cacheA = {};
     function arestaCalc(a, b) {
         var A = G.pt(a), Bp = G.pt(b), c = d2(A, Bp), cruz = null, ids = null;
-        for (var i = 0; i < obst.length; i++) {
-          var ob = obst[i];
-          if (o.ignorar[ob.id]) continue;
-          if (ob.modo === "cinta" && !proib(ob)) continue;   /* cinta: o tubo até o DN-limite passa EMBUTIDO (sem custo de furo) */
-          if (proib(ob)) { if (corta(ob, A, Bp, r + P.folga) && !(a === o.ini && dentro(ob, A.x, A.z, r + P.folga) && !corta(ob, A, Bp, 0))) return null; continue; }
+        var mx = Math.min(A.x, Bp.x), Mx = Math.max(A.x, Bp.x), mz = Math.min(A.z, Bp.z), Mz = Math.max(A.z, Bp.z);
+        for (var i = 0; i < caixas.length; i++) {
+          var cx = caixas[i], ob = cx.ob;
+          if (Mx < cx.x0 || mx > cx.x1 || Mz < cx.z0 || mz > cx.z1) continue;
+          if (ob.modo === "cinta" && !cx.proib) continue;   /* cinta: o tubo até o DN-limite passa EMBUTIDO (sem custo de furo) */
+          if (cx.proib) { if (corta(ob, A, Bp, folgaR) && !(a === o.ini && dentro(ob, A.x, A.z, r + P.folga) && !corta(ob, A, Bp, 0))) return null; continue; }
           if (o.modo === "parede" && ob.tipo === "parede") continue;
           /* ⚠ travessia = o MEIO da aresta dentro (estrito) e a origem fora: os nós da face da
              parede ficavam "dentro" e a travessia saía de graça (0 travessias com o tubo no shaft); e

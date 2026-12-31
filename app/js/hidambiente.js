@@ -3054,13 +3054,19 @@
       /* a caixa d'água sobre o banheiro: a subida para o telhado não atravessa o reservatório nem os tubos dele (3 cm livres) */
       var reservAlto = arr(B.volumesFamilias(estado, avaliarFam)).filter(function (v) { return /caixa-dagua|reservatorio/.test(String(v.famId)) && v.y1 > piso + geo(par, "peDireito") / 2; });   // hid:ok acima da meia altura do cômodo
       function furaReservatorio(segsX, r) { return reservAlto.some(function (v) { return segsX.some(function (sg) { return d2(sg.a, sg.b) <= RAIO_VERT && Math.max(sg.a.y, sg.b.y) > v.y0 && Math.min(sg.a.y, sg.b.y) < v.y1 && dentroRet(v, sg.a, r + 0.03); }); }); }   // hid:ok 3 cm livres de montagem
+      /* perf 30/12/2026: o contorno do andar de cima e a resposta de cada ponto são os mesmos em todas as tentativas */
+      var _solto = {}, _contorno = null;
       function soltoEmCima(q, r) {
-        return andaresCima.some(function (A) {
-          if (!A.paredes.length) return false;
-          var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-          if (A.paredes.some(function (w) { var h = num(w.espessura, 0) / 2; [w.p1, w.p2].forEach(function (p) { x0 = Math.min(x0, p.x - h); x1 = Math.max(x1, p.x + h); z0 = Math.min(z0, p.z - h); z1 = Math.max(z1, p.z + h); }); return distSeg(q, w.p1, w.p2) + r <= h + EPS; })) return false;
-          return q.x > x0 - r && q.x < x1 + r && q.z > z0 - r && q.z < z1 + r;   /* fora do contorno do andar de cima: ali é só cobertura */
+        var kS = q.x + "," + q.z + "," + r; if (kS in _solto) return _solto[kS];
+        _contorno = _contorno || andaresCima.map(function (A) {
+          var c = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+          A.paredes.forEach(function (w) { var h = num(w.espessura, 0) / 2; [w.p1, w.p2].forEach(function (p) { c.x0 = Math.min(c.x0, p.x - h); c.x1 = Math.max(c.x1, p.x + h); c.z0 = Math.min(c.z0, p.z - h); c.z1 = Math.max(c.z1, p.z + h); }); });
+          return c;
         });
+        return (_solto[kS] = andaresCima.some(function (A, iA) {
+          var c = _contorno[iA]; if (!A.paredes.length || A.paredes.some(function (w) { return distSeg(q, w.p1, w.p2) + r <= num(w.espessura, 0) / 2 + EPS; })) return false;
+          return q.x > c.x0 - r && q.x < c.x1 + r && q.z > c.z0 - r && q.z < c.z1 + r;   /* fora do contorno do andar de cima: ali é só cobertura */
+        }));
       }
       /* FRENTE H3 (20/10/2026): o esgoto que JÁ está no modelo (o tubo de queda do shaft) também é obstáculo — o deitado passava a 0,3 cm
          do TQ entre ele e a coluna de ventilação. O esgoto do próprio ambiente (refeito agora) fica de fora */
@@ -3389,7 +3395,12 @@
               });
               niveis.sort(function (x1, x2) { return x2 - x1; });
               var achou = null;
-              niveis.some(function (yD) {
+              /* ⚠ perf 30/12/2026 (pedido 290: um banheiro prendia a tela 45 s): "bate" é um OU entre os trechos, e no desvio só mudam os três últimos. O que é igual em toda tentativa (o tê, o deitado até a
+                 parede) e a perna de baixo de cada altura são conferidos UMA vez; se batem, nenhum desvio daquele lugar serve. O resultado é o mesmo (medido com tools/medir-hid-tracar-casa.js: plano idêntico) */
+              var fixosD = segs.slice(0, -1), memoD = {}, exOk = function (ex) { return !ex || ex.every(function (x) { return x && x.id != null; }); };
+              var fixoBate = function (qual, sgs, ex) { if (!exOk(ex)) return bateEm(sgs, r, ex, tomada); var kD = qual + "|" + (ex ? ex.map(function (x) { return x.id; }).join(",") : ""); return kD in memoD ? memoD[kD] : (memoD[kD] = bateEm(sgs, r, ex, tomada)); };
+              if (!(!alvo && fixoBate("fixo", fixosD, null))) niveis.some(function (yD) {
+                if (!alvo && fixoBate(yD, [{ a: vert.a, b: { x: q.x, y: yD, z: q.z } }], null)) return false;
                 for (var jd = 1; jd <= nD && !achou; jd++) for (var sd = -1; sd <= 1 && !achou; sd += 2) {
                   if (LJdes != null && jd * passoD < LJdes) continue;   /* o desvio mais curto que os dois joelhos dele não se monta */
                   var dxD = sd * jd * passoD, q2 = { x: r4(q.x + u.x * dxD), z: r4(q.z + u.z * dxD) }, t2 = (q2.x - w.p1.x) * u.x + (q2.z - w.p1.z) * u.z;
@@ -3398,7 +3409,8 @@
                   var yD2 = teto4(yD + Math.abs(dxD) * ac), pD = { x: q.x, y: yD, z: q.z }, pD2 = { x: q2.x, y: yD2, z: q2.z };
                   var top2 = { x: q2.x, y: yAte(q2), z: q2.z }, segsD = segs.slice(0, -1).concat([{ a: vert.a, b: pD }, { a: pD, b: pD2 }, { a: pD2, b: top2 }]);
                   var extra2 = alvo ? alvo(top2) : null; if (alvo && !extra2) continue;
-                  if (top2.y > yD2 + geo(par, "margemNo") && !bateEm(segsD.concat(extra2 ? extra2.segs : []), r, extra2 ? extra2.exceto : null, tomada) && !(rColuna && bateEm(segsD.slice(-1), rColuna, null, tomada)) && !cortaAbertura(segsD.concat(extra2 ? extra2.segs : []), r) && !bloqueia(segsD.concat(extra2 ? extra2.segs : []), r, c)) achou = { segs: segsD, L: Math.abs(dxD), top: top2, extra: extra2 };
+                  var exD = extra2 ? extra2.exceto : null;
+                  if (top2.y > yD2 + geo(par, "margemNo") && !fixoBate("fixo", fixosD, exD) && !fixoBate(yD, [segsD[segsD.length - 3]], exD) && !bateEm(segsD.slice(-2).concat(extra2 ? extra2.segs : []), r, exD, tomada) && !(rColuna && bateEm(segsD.slice(-1), rColuna, null, tomada)) && !cortaAbertura(segsD.concat(extra2 ? extra2.segs : []), r) && !bloqueia(segsD.concat(extra2 ? extra2.segs : []), r, c)) achou = { segs: segsD, L: Math.abs(dxD), top: top2, extra: extra2 };
                 }
                 return !!achou;
               });

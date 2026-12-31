@@ -2660,7 +2660,8 @@
     }
     t += '<tr class="tt"><td colspan="2">BDI DIFERENCIADO =</td>' + tdN(P(dd.pct)) + '</tr></tbody></table>';
     if (dd.parcelas) t += '<p class="ld-ext" style="font-style:normal">BDI = [ (1 + AC + S + R + G) × (1 + DF) × (1 + L) / (1 − I) ] − 1</p>';
-    var li = '<p class="ld-ext" style="font-style:normal;margin-top:3mm">Itens com BDI diferenciado:</p><table class="ld-t" style="width:170mm;margin:0 auto"><colgroup><col style="width:18mm"><col style="width:26mm"><col style="width:96mm"><col style="width:30mm"></colgroup><thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>PREÇO TOTAL</th></tr></thead><tbody>';
+    /* ld-split: com muitos itens de descrição longa (já apareceu um com 18) o quadro passa de uma folha e o pacote inteiro era recusado */
+    var li = '<p class="ld-ext" style="font-style:normal;margin-top:3mm">Itens com BDI diferenciado:</p><table class="ld-t ld-split" style="width:170mm;margin:0 auto"><colgroup><col style="width:18mm"><col style="width:26mm"><col style="width:96mm"><col style="width:30mm"></colgroup><thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>PREÇO TOTAL</th></tr></thead><tbody>';
     dd.itens.forEach(function (i) { li += '<tr>' + td(esc(i.numero)) + td(esc(i.codigo)) + td(esc(i.descricao)) + tdN(R(i.pt)) + '</tr>'; });
     li += '<tr class="tt"><td colspan="3">TOTAL DOS ITENS COM BDI DIFERENCIADO</td>' + tdN(R(dd.total)) + '</tr></tbody></table>';
     return h + t + li;

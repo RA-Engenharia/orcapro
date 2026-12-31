@@ -12996,6 +12996,7 @@ estMarcarMat(famMatsCor[k], String(nome || '').trim() || k);
 return famMatsCor[k];
 }
 S._famDefinir = famDefinir; S._famAval = famAval; S._famIgual = famIgual;
+S._famDef = function (id) { return famReg.lista[id] || null; };
 S._famBase = function (id) { var f = famReg.lista[id]; return (f && f.mob) || null; };
 S._famPulou = function () {
 editSoltarSel();
@@ -19515,6 +19516,7 @@ _corMaterialFam: function (nome) { return (S && S._famCorDefinida) ? S._famCorDe
 famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },
 familiaBase: function (famId) { return (S && S._famBase) ? S._famBase(famId) : null; },
 familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
+familiaDef: function (famId) { return (S && S._famDef) ? S._famDef(famId) : null; },
 familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
 luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
 familiaCategoria: function (famId) { return (S && S._famCat) ? S._famCat(famId) : null; },

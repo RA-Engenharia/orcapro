@@ -17063,6 +17063,7 @@ if (S._fecharPaineis && !(fly.on || (S.medir && S.medir.on) || (S.area && S.area
     return famMatsCor[k];
   }
   S._famDefinir = famDefinir; S._famAval = famAval; S._famIgual = famIgual;
+  S._famDef = function (id) { return famReg.lista[id] || null; };
   S._famBase = function (id) { var f = famReg.lista[id]; return (f && f.mob) || null; };   /* a peça da biblioteca de que esta família do projeto é cópia */
   /* a remontagem tirava a seleção da peça do editor: sem ela, o Porta/Janela armado ficava com a peça selecionada */
   S._famPulou = function () {
@@ -25307,6 +25308,7 @@ window.BIM = {
   famComPontoHidro: function (uid) { return !!(S && S._famComPontoHidro && S._famComPontoHidro(uid)); },   /* 30/11/2026: a família tem ponto de água/esgoto (clicável no foco hidro) */
   familiaBase: function (famId) { return (S && S._famBase) ? S._famBase(famId) : null; },
   familiaAvaliar: function (famId, tipoId, inst) { return (S && S._famAval) ? S._famAval(famId, tipoId, inst) : null; },
+  familiaDef: function (famId) { return (S && S._famDef) ? S._famDef(famId) : null; },   /* a definição (dados) da família do projeto: o Traçar fora da tela (js/hidtracofora.js) */
   familiaVersao: function () { return (S && S._famVersao) ? S._famVersao() : null; },
   /* FAMIMPORT: as luzes das luminárias importadas (js/familiamalha.js) — [{id, potencia, fluxo, temperatura, posicao}] */
   luzesDoModelo: function () { return (S && S._luzes) ? S._luzes() : []; },
